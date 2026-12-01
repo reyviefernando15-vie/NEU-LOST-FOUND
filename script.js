@@ -53,16 +53,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 function initializeUI() {
-    try {
-        const savedTheme = localStorage.getItem('neu-lost-found-theme');
-        if (savedTheme === 'light' || savedTheme === 'dark') {
-            document.documentElement.dataset.theme = savedTheme;
-        }
-    } catch (error) {
-        console.warn('Theme preference could not be loaded:', error);
-    }
-    updateThemeToggle();
-
     document.addEventListener('keydown', handleModalKeydown);
     document.addEventListener('click', event => {
         if (event.target.classList.contains('modal-backdrop')) {
@@ -86,27 +76,6 @@ function initializeUI() {
     })();
     if (noticeDismissed) document.getElementById('report-notice').classList.add('hidden');
 
-}
-
-function toggleTheme() {
-    const currentTheme = document.documentElement.dataset.theme ||
-        (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    document.documentElement.dataset.theme = currentTheme === 'dark' ? 'light' : 'dark';
-    try {
-        localStorage.setItem('neu-lost-found-theme', document.documentElement.dataset.theme);
-    } catch (error) {
-        console.warn('Theme preference could not be saved:', error);
-    }
-    updateThemeToggle();
-}
-
-function updateThemeToggle() {
-    const button = document.getElementById('theme-toggle');
-    if (!button) return;
-    const isDark = document.documentElement.dataset.theme === 'dark' ||
-        (!document.documentElement.dataset.theme && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    button.setAttribute('aria-label', `Switch to ${isDark ? 'light' : 'dark'} mode`);
-    button.querySelector('i').className = `fa-solid ${isDark ? 'fa-sun' : 'fa-moon'}`;
 }
 
 function toggleMobileMenu() {
