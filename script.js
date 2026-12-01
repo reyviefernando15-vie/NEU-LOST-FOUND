@@ -20,6 +20,10 @@ let currentUser = null;
 let selectedItemId = null;
 let adminPanelOpen = false;
 let statsResetAt = null;
+let activeModalIds = [];
+let confirmDialogResolver = null;
+const modalReturnFocus = new Map();
+const uploadPreviewUrls = new Map();
 
 const ITEM_EXPORT_COLUMNS = [
     'id', 'title', 'type', 'category', 'location', 'date', 'date_reported',
@@ -40,12 +44,293 @@ const ALL_EXPORT_COLUMNS = [
 ];
 
 document.addEventListener('DOMContentLoaded', async () => {
+    initializeUI();
     document.getElementById('form-date').value = getCurrentLocalDateTime();
     const { data: { session } } = await sb.auth.getSession();
     if (session) await loadProfile(session.user.id);
     updateAccountControls();
     await loadData();
 });
+
+function initializeUI() {
+    try {
+        const savedTheme = localStorage.getItem('neu-lost-found-theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+            document.documentElement.dataset.theme = savedTheme;
+        }
+    } catch (error) {
+        console.warn('Theme preference could not be loaded:', error);
+    }
+    updateThemeToggle();
+
+    document.addEventListener('keydown', handleModalKeydown);
+    document.addEventListener('click', event => {
+        if (event.target.classList.contains('modal-backdrop')) {
+            closeTopModal();
+        }
+        if (event.target.closest('#nav-actions button')) {
+            closeMobileMenu();
+        }
+    });
+    window.addEventListener('scroll', () => {
+        document.querySelector('.navbar').classList.toggle('is-scrolled', window.scrollY > 4);
+    }, { passive: true });
+
+    const noticeDismissed = (() => {
+        try {
+            return localStorage.getItem('neu-lost-found-notice-dismissed') === 'true';
+        } catch (error) {
+            console.warn('Notice preference could not be loaded:', error);
+            return false;
+        }
+    })();
+    if (noticeDismissed) document.getElementById('report-notice').classList.add('hidden');
+
+}
+
+function toggleTheme() {
+    const currentTheme = document.documentElement.dataset.theme ||
+        (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = currentTheme === 'dark' ? 'light' : 'dark';
+    try {
+        localStorage.setItem('neu-lost-found-theme', document.documentElement.dataset.theme);
+    } catch (error) {
+        console.warn('Theme preference could not be saved:', error);
+    }
+    updateThemeToggle();
+}
+
+function updateThemeToggle() {
+    const button = document.getElementById('theme-toggle');
+    if (!button) return;
+    const isDark = document.documentElement.dataset.theme === 'dark' ||
+        (!document.documentElement.dataset.theme && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    button.setAttribute('aria-label', `Switch to ${isDark ? 'light' : 'dark'} mode`);
+    button.querySelector('i').className = `fa-solid ${isDark ? 'fa-sun' : 'fa-moon'}`;
+}
+
+function toggleMobileMenu() {
+    const isOpen = document.getElementById('nav-actions').classList.toggle('is-open');
+    const button = document.getElementById('nav-menu-toggle');
+    button.setAttribute('aria-expanded', String(isOpen));
+    button.setAttribute('aria-label', isOpen ? 'Close navigation menu' : 'Open navigation menu');
+    button.querySelector('i').className = `fa-solid ${isOpen ? 'fa-xmark' : 'fa-bars'}`;
+}
+
+function closeMobileMenu() {
+    const actions = document.getElementById('nav-actions');
+    const button = document.getElementById('nav-menu-toggle');
+    if (!actions || !button) return;
+    actions.classList.remove('is-open');
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-label', 'Open navigation menu');
+    button.querySelector('i').className = 'fa-solid fa-bars';
+}
+
+function dismissReportNotice() {
+    document.getElementById('report-notice').classList.add('hidden');
+    try {
+        localStorage.setItem('neu-lost-found-notice-dismissed', 'true');
+    } catch (error) {
+        console.warn('Notice preference could not be saved:', error);
+    }
+}
+
+function togglePasswordVisibility(inputId, button) {
+    const input = document.getElementById(inputId);
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+    button.setAttribute('aria-pressed', String(visible));
+    button.querySelector('i').className = `fa-regular ${visible ? 'fa-eye-slash' : 'fa-eye'}`;
+}
+
+function validateNeuEmail() {
+    const input = document.getElementById('register-email');
+    const error = document.getElementById('register-email-error');
+    const value = input.value.trim().toLowerCase();
+    const valid = value === '' || /^[^\s@]+@neu\.edu\.ph$/.test(value);
+    input.setCustomValidity(valid ? '' : 'Use your @neu.edu.ph email address.');
+    error.textContent = valid || value === '' ? '' : 'Please use your official @neu.edu.ph email address.';
+    input.setAttribute('aria-invalid', String(!valid));
+}
+
+function updatePasswordHint() {
+    const password = document.getElementById('register-password').value;
+    const hint = document.getElementById('register-password-hint');
+    const valid = password.length >= 8;
+    hint.textContent = password.length
+        ? `${password.length} characters${valid ? ' — looks good.' : ` — ${8 - password.length} more needed.`}`
+        : 'Use at least 8 characters.';
+    hint.classList.toggle('is-valid', valid);
+}
+
+function handleUploadDragOver(event) {
+    event.preventDefault();
+    event.currentTarget.classList.add('is-dragging');
+}
+
+function handleUploadDragLeave(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+        event.currentTarget.classList.remove('is-dragging');
+    }
+}
+
+function handleUploadDrop(event, inputId, previewId) {
+    event.preventDefault();
+    event.currentTarget.classList.remove('is-dragging');
+    const file = event.dataTransfer?.files?.[0];
+    if (!file) return;
+    const input = document.getElementById(inputId);
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!input.onchange) previewUpload({ target: input }, previewId);
+}
+
+function previewUpload(event, previewId) {
+    const input = event.target;
+    const file = input.files?.[0];
+    const preview = document.getElementById(previewId);
+    if (!file) {
+        clearUploadPreview(previewId);
+        return;
+    }
+    if (!isAllowedImageFile(file)) {
+        input.value = '';
+        clearUploadPreview(previewId);
+        toast('Choose a JPEG, PNG, or WebP image.', 'error');
+        return;
+    }
+    if (file.size > MAX_UPLOAD_SIZE) {
+        input.value = '';
+        clearUploadPreview(previewId);
+        toast('The photo must be 10 MB or smaller.', 'error');
+        return;
+    }
+    clearUploadPreview(previewId);
+    const url = URL.createObjectURL(file);
+    uploadPreviewUrls.set(previewId, url);
+    preview.querySelector('img').src = url;
+    preview.querySelector('.upload-file-name').textContent = file.name;
+    preview.querySelector('.upload-file-size').textContent = `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
+    preview.classList.remove('hidden');
+}
+
+function clearUploadPreview(previewId) {
+    const preview = document.getElementById(previewId);
+    const url = uploadPreviewUrls.get(previewId);
+    if (url) URL.revokeObjectURL(url);
+    uploadPreviewUrls.delete(previewId);
+    preview.querySelector('img').removeAttribute('src');
+    preview.querySelector('.upload-file-name').textContent = '';
+    preview.querySelector('.upload-file-size').textContent = '';
+    preview.classList.add('hidden');
+}
+
+function removeUploadPreview(inputId, previewId) {
+    document.getElementById(inputId).value = '';
+    clearUploadPreview(previewId);
+}
+
+function showAdminTab(name) {
+    const tabs = ['reports', 'claims', 'inventory'];
+    if (!tabs.includes(name)) return;
+    tabs.forEach(tab => {
+        const selected = tab === name;
+        document.getElementById(`admin-tab-${tab}`).classList.toggle('is-active', selected);
+        document.getElementById(`admin-tab-${tab}`).setAttribute('aria-selected', String(selected));
+        document.getElementById(`admin-tabpanel-${tab}`).classList.toggle('hidden', !selected);
+        document.getElementById(`admin-tabpanel-${tab}`).hidden = !selected;
+    });
+}
+
+function showModal(id) {
+    const modal = document.getElementById(id);
+    if (!modal) return;
+    modalReturnFocus.set(id, document.activeElement);
+    modal.classList.remove('hidden');
+    if (!activeModalIds.includes(id)) activeModalIds.push(id);
+    document.body.classList.add('modal-open');
+    const focusable = getModalFocusableElements(modal);
+    (focusable[0] || modal.querySelector('[role="dialog"]')).focus();
+}
+
+function hideModal(id) {
+    const modal = document.getElementById(id);
+    if (!modal) return;
+    modal.classList.add('hidden');
+    activeModalIds = activeModalIds.filter(activeId => activeId !== id);
+    document.body.classList.toggle('modal-open', activeModalIds.length > 0);
+    const returnFocus = modalReturnFocus.get(id);
+    modalReturnFocus.delete(id);
+    if (returnFocus?.isConnected && !returnFocus.closest('.modal-backdrop.hidden')) returnFocus.focus();
+}
+
+function getModalFocusableElements(modal) {
+    return [...modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter(element => !element.closest('.hidden') && element.getAttribute('aria-hidden') !== 'true');
+}
+
+function handleModalKeydown(event) {
+    const id = activeModalIds[activeModalIds.length - 1];
+    if (!id) return;
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        closeTopModal();
+        return;
+    }
+    if (event.key !== 'Tab') return;
+    const modal = document.getElementById(id);
+    const focusable = getModalFocusableElements(modal);
+    if (!focusable.length) {
+        event.preventDefault();
+        modal.querySelector('[role="dialog"]').focus();
+        return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+    }
+}
+
+function closeTopModal() {
+    const id = activeModalIds[activeModalIds.length - 1];
+    if (id === 'confirm-modal') {
+        resolveConfirmDialog(false);
+    } else if (id === 'report-modal') {
+        closeReportModal();
+    } else if (id === 'detail-modal') {
+        closeDetailModal();
+    } else if (id === 'activity-modal') {
+        closeActivityModal();
+    } else if (id === 'claim-id-lightbox') {
+        closeClaimIdLightbox();
+    }
+}
+
+function confirmDialog(message) {
+    if (confirmDialogResolver) resolveConfirmDialog(false);
+    document.getElementById('confirm-message').textContent = message;
+    showModal('confirm-modal');
+    return new Promise(resolve => {
+        confirmDialogResolver = resolve;
+    });
+}
+
+function resolveConfirmDialog(confirmed) {
+    if (!confirmDialogResolver) return;
+    const resolve = confirmDialogResolver;
+    confirmDialogResolver = null;
+    hideModal('confirm-modal');
+    resolve(Boolean(confirmed));
+}
 
 async function loadProfile(userId) {
     const { data, error } = await sb.from('profiles').select('*').eq('id', userId).single();
@@ -54,6 +339,9 @@ async function loadProfile(userId) {
 }
 
 async function loadData() {
+    const grid = document.getElementById('items-grid');
+    grid.setAttribute('aria-busy', 'true');
+    if (items.length === 0 && grid.children.length === 0) renderLoadingSkeletons();
     const [itemsRes, stubsRes, claimsRes, usersRes] = await Promise.all([
         sb.from('items').select('*').order('date_reported', { ascending: false }),
         sb.rpc('pending_claim_item_ids'),
@@ -135,6 +423,22 @@ function formatItemDate(value) {
     return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
+function formatRelativeDate(value) {
+    const timestamp = new Date(value).getTime();
+    if (!Number.isFinite(timestamp)) return formatItemDate(value);
+    const seconds = (timestamp - Date.now()) / 1000;
+    const units = [
+        ['year', 31536000],
+        ['month', 2592000],
+        ['week', 604800],
+        ['day', 86400],
+        ['hour', 3600],
+        ['minute', 60]
+    ];
+    const [unit, divisor] = units.find(([, size]) => Math.abs(seconds) >= size) || ['minute', 60];
+    return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(Math.round(seconds / divisor), unit);
+}
+
 function openAuthModal() {
     showLogin();
     document.getElementById('login-page').classList.remove('hidden');
@@ -169,18 +473,33 @@ function showRegistration() {
 
 async function withSubmitLoading(event, action) {
     const button = event.submitter;
-    const originalText = button?.textContent;
-    if (button) {
-        button.disabled = true;
-        button.textContent = 'Please wait…';
-    }
+    if (button) return runButtonAction(button, action);
+    await action();
+}
+
+async function runButtonAction(button, action) {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.dataset.actionRunning = 'true';
+    button.dataset.disabledAfterAction = 'false';
+    button.classList.add('is-loading');
+    button.setAttribute('aria-busy', 'true');
     try {
         await action();
     } finally {
-        if (button) {
-            button.disabled = false;
-            button.textContent = originalText;
-        }
+        button.disabled = button.dataset.disabledAfterAction === 'true';
+        delete button.dataset.actionRunning;
+        delete button.dataset.disabledAfterAction;
+        button.classList.remove('is-loading');
+        button.removeAttribute('aria-busy');
+    }
+}
+
+function setButtonDisabled(button, disabled) {
+    if (button.dataset.actionRunning === 'true') {
+        button.dataset.disabledAfterAction = String(disabled);
+    } else {
+        button.disabled = disabled;
     }
 }
 
@@ -247,22 +566,26 @@ async function signOut() {
     currentUser = null;
     users = [];
     adminPanelOpen = false;
+    deletionHistory = [];
     document.getElementById('admin-panel').classList.add('hidden');
     document.getElementById('admin-reports').replaceChildren();
     document.getElementById('admin-claims').replaceChildren();
     document.getElementById('admin-inventory').replaceChildren();
+    document.getElementById('admin-history').replaceChildren();
+    document.getElementById('clear-history-button').disabled = true;
     updateAccountControls();
     await loadData();
 }
 
 function updateAccountControls() {
     const signedIn = Boolean(currentUser);
+    document.getElementById('skip-to-content').href = signedIn ? '#main-content' : '#login-page';
     document.getElementById('auth-toggle').classList.toggle('hidden', signedIn);
     document.getElementById('signout-button').classList.toggle('hidden', !signedIn);
     document.getElementById('admin-toggle').classList.toggle('hidden', currentUser?.role !== 'admin');
 
     const label = document.getElementById('account-label');
-    label.textContent = signedIn ? `${currentUser.fullName} · ${currentUser.role}` : '';
+    label.textContent = signedIn ? currentUser.fullName : '';
     label.classList.toggle('hidden', !signedIn);
     document.getElementById('login-page').classList.toggle('hidden', signedIn);
     document.getElementById('app-shell').classList.toggle('hidden', !signedIn);
@@ -270,6 +593,25 @@ function updateAccountControls() {
     document.getElementById('stats-section').classList.toggle('hidden', currentUser?.role !== 'admin');
     document.getElementById('report-item-button').classList.toggle('hidden', currentUser?.role !== 'admin');
     document.getElementById('report-notice').classList.toggle('hidden', currentUser?.role === 'admin');
+    updateAccountIdentity();
+}
+
+function updateAccountIdentity() {
+    const identity = document.getElementById('account-identity');
+    const avatar = document.getElementById('account-avatar');
+    const roleBadge = document.getElementById('account-role-badge');
+    const signedIn = Boolean(currentUser);
+    identity.classList.toggle('hidden', !signedIn);
+    roleBadge.classList.toggle('hidden', !signedIn);
+    if (!signedIn) {
+        avatar.textContent = '';
+        roleBadge.textContent = '';
+        return;
+    }
+    const initials = currentUser.fullName.trim().split(/\s+/).filter(Boolean)
+        .slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase();
+    avatar.textContent = initials || 'NEU';
+    roleBadge.textContent = currentUser.role;
 }
 
 function requireSignedInUser() {
@@ -307,6 +649,18 @@ function renderItems() {
         return matchesSearch && matchesStatus && matchesCategory;
     });
 
+    const sortOrder = document.getElementById('sort-order').value;
+    filteredItems.sort((first, second) => {
+        const firstDate = new Date(first.dateReported || first.date).getTime() || 0;
+        const secondDate = new Date(second.dateReported || second.date).getTime() || 0;
+        return sortOrder === 'oldest' ? firstDate - secondDate : secondDate - firstDate;
+    });
+
+    document.getElementById('items-count').textContent =
+        `Showing ${filteredItems.length} ${filteredItems.length === 1 ? 'item' : 'items'}`;
+    document.getElementById('search-clear').classList.toggle('hidden', searchVal.length === 0);
+    updateQuickFilterCounts(publishedItems);
+
     noResults.classList.toggle('hidden', filteredItems.length > 0);
     filteredItems.forEach(item => {
         const pendingClaim = claims.some(claim => claim.itemId === item.id && claim.status === 'Pending');
@@ -318,38 +672,60 @@ function renderItems() {
         card.className = 'item-card';
         card.dataset.itemId = item.id;
 
-        const image = document.createElement('img');
-        image.src = getHttpUrl(item.image) || 'https://via.placeholder.com/400x200?text=No+Image';
-        image.alt = item.title;
-        image.loading = 'lazy';
-        image.decoding = 'async';
-        image.className = 'card-img';
-        card.appendChild(image);
+        const media = document.createElement('div');
+        media.className = 'card-media';
+        const imageUrl = getHttpUrl(item.image);
+        if (imageUrl) {
+            const image = document.createElement('img');
+            image.src = imageUrl;
+            image.alt = `${item.title} photo`;
+            image.loading = 'lazy';
+            image.decoding = 'async';
+            image.className = 'card-img';
+            media.appendChild(image);
+        } else {
+            const placeholder = document.createElement('div');
+            placeholder.className = 'card-placeholder';
+            placeholder.setAttribute('aria-hidden', 'true');
+            const placeholderIcon = document.createElement('i');
+            placeholderIcon.className = 'fa-regular fa-image';
+            placeholder.appendChild(placeholderIcon);
+            media.appendChild(placeholder);
+        }
+        const badge = document.createElement('span');
+        badge.className = `badge ${statusClass}`;
+        badge.textContent = statusLabel;
+        media.appendChild(badge);
+        card.appendChild(media);
 
         const body = document.createElement('div');
         body.className = 'card-body';
         const top = document.createElement('div');
         top.className = 'card-top';
-        const badge = document.createElement('span');
-        badge.className = `badge ${statusClass}`;
-        badge.textContent = statusLabel;
+        const category = document.createElement('span');
+        category.className = 'card-category';
+        category.textContent = item.category;
         const date = document.createElement('span');
         date.className = 'card-date';
-        date.textContent = formatItemDate(item.date);
-        top.append(badge, date);
+        date.textContent = formatRelativeDate(item.dateReported || item.date);
+        date.title = formatItemDate(item.dateReported || item.date);
+        top.append(category, date);
 
         const title = document.createElement('h3');
         title.className = 'card-title';
         title.textContent = item.title;
         const location = document.createElement('p');
         location.className = 'card-location';
-        location.textContent = `Location: ${item.location}`;
+        const locationIcon = document.createElement('i');
+        locationIcon.className = 'fa-solid fa-location-dot';
+        locationIcon.setAttribute('aria-hidden', 'true');
+        location.append(locationIcon, document.createTextNode(item.location));
         const description = document.createElement('p');
         description.className = 'card-desc';
         description.textContent = item.description;
         const button = document.createElement('button');
         button.className = 'btn btn-card';
-        button.textContent = 'View Details & Claim';
+        button.textContent = 'View details';
         button.addEventListener('click', () => openDetailModal(item.id));
         body.append(top, title, location, description, button);
         if (currentUser?.role === 'admin') {
@@ -361,6 +737,66 @@ function renderItems() {
         card.appendChild(body);
         grid.appendChild(card);
     });
+}
+
+function renderLoadingSkeletons() {
+    const grid = document.getElementById('items-grid');
+    grid.replaceChildren();
+    for (let index = 0; index < 3; index += 1) {
+        const card = document.createElement('article');
+        card.className = 'item-card skeleton-card';
+        card.setAttribute('aria-hidden', 'true');
+        const image = document.createElement('div');
+        image.className = 'skeleton skeleton-image';
+        const body = document.createElement('div');
+        body.className = 'card-body';
+        ['short', 'title', '', ''].forEach(kind => {
+            const line = document.createElement('div');
+            line.className = `skeleton skeleton-line${kind ? ` ${kind}` : ''}`;
+            body.appendChild(line);
+        });
+        const button = document.createElement('div');
+        button.className = 'skeleton skeleton-button';
+        body.appendChild(button);
+        card.append(image, body);
+        grid.appendChild(card);
+    }
+}
+
+function updateQuickFilterCounts(publishedItems) {
+    const counts = {
+        All: publishedItems.length,
+        Lost: publishedItems.filter(item => item.status === 'Lost').length,
+        Found: publishedItems.filter(item => item.status === 'Found').length,
+        Claimed: publishedItems.filter(item => item.status === 'Claimed').length
+    };
+    const ids = { All: 'count-filter-all', Lost: 'count-filter-lost', Found: 'count-filter-found', Claimed: 'count-filter-claimed' };
+    const status = document.getElementById('filter-status').value;
+    document.querySelectorAll('[data-quick-filter]').forEach(button => {
+        const value = button.dataset.quickFilter;
+        button.classList.toggle('is-active', status === value);
+        button.setAttribute('aria-pressed', String(status === value));
+        document.getElementById(ids[value]).textContent = counts[value];
+    });
+}
+
+function setQuickFilter(status) {
+    document.getElementById('filter-status').value = status;
+    renderItems();
+}
+
+function clearSearch() {
+    document.getElementById('search-input').value = '';
+    renderItems();
+    document.getElementById('search-input').focus();
+}
+
+function clearFilters() {
+    document.getElementById('search-input').value = '';
+    document.getElementById('filter-status').value = 'All';
+    document.getElementById('filter-category').value = 'All';
+    document.getElementById('sort-order').value = 'newest';
+    renderItems();
 }
 
 function updateStatistics() {
@@ -379,12 +815,13 @@ function openReportModal() {
     if (!requireAdmin()) { toast('Only admins can report items.'); return; }
     document.getElementById('form-contact').value = currentUser.contactNumber || currentUser.fullName;
     document.getElementById('form-date').value = getCurrentLocalDateTime();
-    document.getElementById('report-modal').classList.remove('hidden');
+    showModal('report-modal');
 }
 
 function closeReportModal() {
-    document.getElementById('report-modal').classList.add('hidden');
+    hideModal('report-modal');
     document.getElementById('report-form').reset();
+    removeUploadPreview('form-image-file', 'form-image-preview');
 }
 
 function openDetailModal(id) {
@@ -394,11 +831,17 @@ function openDetailModal(id) {
 
     document.getElementById('detail-title').textContent = item.title;
     document.getElementById('detail-location').textContent = item.location;
-    document.getElementById('detail-date').textContent = formatItemDate(item.date);
+    const detailDate = document.getElementById('detail-date');
+    detailDate.textContent = formatRelativeDate(item.date);
+    detailDate.title = formatItemDate(item.date);
     document.getElementById('detail-contact').textContent = item.contact;
     document.getElementById('detail-description').textContent = item.description;
     document.getElementById('detail-category').textContent = item.category;
-    document.getElementById('detail-img').src = getHttpUrl(item.image) || 'https://via.placeholder.com/400x200?text=No+Image';
+    const detailImage = document.getElementById('detail-img');
+    const imageUrl = getHttpUrl(item.image);
+    detailImage.classList.toggle('hidden', !imageUrl);
+    detailImage.src = imageUrl;
+    detailImage.alt = `${item.title} photo`;
     const statusEl = document.getElementById('detail-status');
     statusEl.textContent = item.status;
     statusEl.className = `badge ${item.status === 'Lost' ? 'badge-lost' : item.status === 'Found' ? 'badge-found' : 'badge-claimed'}`;
@@ -436,12 +879,13 @@ function openDetailModal(id) {
         claimMessage.textContent = "You reported this item, so you can't claim it. Track it in My Activity.";
         claimMessage.classList.remove('hidden');
     }
-    document.getElementById('detail-modal').classList.remove('hidden');
+    showModal('detail-modal');
 }
 
 function closeDetailModal() {
-    document.getElementById('detail-modal').classList.add('hidden');
+    hideModal('detail-modal');
     document.getElementById('claim-form').reset();
+    removeUploadPreview('claim-id-photo', 'claim-id-preview');
 }
 
 function toggleAdminPanel() {
@@ -787,7 +1231,7 @@ function createActionButton(label, className, action) {
     button.type = 'button';
     button.className = `btn ${className}`;
     button.textContent = label;
-    button.addEventListener('click', action);
+    button.addEventListener('click', () => runButtonAction(button, action));
     return button;
 }
 
@@ -994,29 +1438,53 @@ function toast(message, type) {
         box.setAttribute('aria-live', 'polite');
         document.body.appendChild(box);
     }
-    if ([...box.children].some(el => el.textContent === message)) return; // no duplicate toasts
+    if ([...box.children].some(el => el.querySelector('.toast-message')?.textContent === message)) return;
     const t = document.createElement('div');
     t.className = 'toast toast-' + type;
-    t.textContent = message;
+    t.setAttribute('role', 'status');
+    t.setAttribute('aria-live', 'polite');
+    const icon = document.createElement('i');
+    icon.className = `fa-solid ${type === 'error' ? 'fa-circle-exclamation' : type === 'info' ? 'fa-circle-info' : 'fa-circle-check'}`;
+    icon.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'toast-message';
+    text.textContent = message;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'toast-close';
+    close.setAttribute('aria-label', 'Dismiss notification');
+    const closeIcon = document.createElement('i');
+    closeIcon.className = 'fa-solid fa-xmark';
+    closeIcon.setAttribute('aria-hidden', 'true');
+    close.appendChild(closeIcon);
+    close.addEventListener('click', () => t.remove());
+    const progress = document.createElement('span');
+    progress.className = 'toast-progress';
+    t.append(icon, text, close, progress);
     box.appendChild(t);
     setTimeout(() => t.remove(), 5000);
 }
 
 function updateAdminBadge() {
     const badge = document.getElementById('admin-badge');
-    const n = items.filter(i => i.reportStatus === 'Pending').length +
-        claims.filter(c => c.status === 'Pending' && c.proofDescription !== undefined).length;
+    const pendingReports = items.filter(i => i.reportStatus === 'Pending').length;
+    const pendingClaims = claims.filter(c => c.status === 'Pending' && c.proofDescription !== undefined).length;
+    const inventoryCount = items.filter(i => i.reportStatus === 'Approved' && i.type === 'Found').length;
+    const n = pendingReports + pendingClaims;
     badge.textContent = n;
     badge.classList.toggle('hidden', currentUser?.role !== 'admin' || n === 0);
+    document.getElementById('admin-reports-badge').textContent = pendingReports;
+    document.getElementById('admin-claims-badge').textContent = pendingClaims;
+    document.getElementById('admin-inventory-badge').textContent = inventoryCount;
 }
 // My Activity: students see the status of their own reports and claims
 async function openActivityModal() {
     if (!requireSignedInUser()) return;
-    document.getElementById('activity-modal').classList.remove('hidden');
+    showModal('activity-modal');
     await loadData();
     renderActivity();
 }
-function closeActivityModal() { document.getElementById('activity-modal').classList.add('hidden'); }
+function closeActivityModal() { hideModal('activity-modal'); }
 
 function renderActivity() {
     const body = document.getElementById('activity-body');
@@ -1050,12 +1518,20 @@ function renderActivity() {
         note: c.status === 'Approved' ? 'Approved! Please go to the Campus Security desk with a valid ID.' :
             c.status === 'Rejected' ? 'Not approved. You may submit a new claim with more proof.' : 'An admin is reviewing your proof of ownership.'
     })), "You haven't claimed anything yet.");
+
+    const myReports = items.filter(item => item.reportedByUserId === currentUser.id);
+    section('My Reports', myReports.map(item => ({
+        title: item.title,
+        status: item.reportStatus,
+        label: item.reportStatus === 'Pending' ? 'Waiting for review' : item.reportStatus,
+        note: `${item.type} · ${item.status} · Reported ${formatRelativeDate(item.dateReported || item.date)}`
+    })), "You haven't reported anything yet.");
 }
 
 // ====== ADMIN-ONLY STATS, STATS RESET, CANCEL REPORTS ======
 async function setStatsReset(value) {
     if (!requireAdmin()) return;
-    if (value && !confirm('Reset the statistics to zero? No reports are deleted. Counting just starts from now.')) return;
+    if (value && !(await confirmDialog('Reset the statistics to zero? No reports are deleted. Counting just starts from now.'))) return;
     const res = await sb.from('app_settings').upsert({ key: 'stats_reset_at', value: value || '' });
     if (res.error) { toast('Could not save: ' + res.error.message); return; }
     statsResetAt = value || null;
@@ -1067,7 +1543,7 @@ const showAllTimeStats = () => setStatsReset('');
 
 async function cancelReport(itemId) {
     if (!requireAdmin()) return;
-    if (!confirm('Cancel this report? It will be removed from the public list and any pending claim will be rejected.')) return;
+    if (!(await confirmDialog('Cancel this report? It will be removed from the public list and any pending claim will be rejected.'))) return;
     let res = await sb.from('items').update({ status: 'Cancelled' }).eq('id', itemId);
     if (!res.error) {
         res = await sb.from('claims')
@@ -1081,10 +1557,15 @@ async function cancelReport(itemId) {
 // Admin opens the claimant's school ID photo (private bucket, short-lived link)
 async function viewClaimId(path) {
     if (!requireAdmin()) return;
-    const win = window.open('', '_blank');
     const { data, error } = await sb.storage.from('claim-ids').createSignedUrl(path, 120);
-    if (error) { if (win) win.close(); toast('Could not open the ID photo: ' + error.message); return; }
-    if (win) win.location = data.signedUrl; else toast('Please allow pop-ups to view the ID photo.');
+    if (error) { toast('Could not open the ID photo: ' + error.message, 'error'); return; }
+    document.getElementById('claim-id-lightbox-image').src = data.signedUrl;
+    showModal('claim-id-lightbox');
+}
+
+function closeClaimIdLightbox() {
+    hideModal('claim-id-lightbox');
+    document.getElementById('claim-id-lightbox-image').removeAttribute('src');
 }
 
 // Shrink big phone photos before upload (a 5-10 MB photo makes every page load slow)
@@ -1108,7 +1589,7 @@ async function deleteItem(itemId) {
     if (!requireAdmin()) return;
     const item = items.find(i => i.id === itemId);
     if (!item) return;
-    if (!confirm(`Permanently delete "${item.title}"? Its claims and photos will be deleted too. This cannot be undone.`)) return;
+    if (!(await confirmDialog(`Permanently delete "${item.title}"? Its claims and photos will be deleted too. This cannot be undone.`))) return;
     const itemClaims = claims.filter(claim => claim.itemId === itemId);
     const idPaths = itemClaims.filter(claim => claim.idPhotoPath).map(claim => claim.idPhotoPath);
 
@@ -1220,7 +1701,7 @@ function renderDeletionHistory(error) {
     if (!container || !clearButton) return;
 
     container.replaceChildren();
-    clearButton.disabled = Boolean(error) || deletionHistory.length === 0;
+    setButtonDisabled(clearButton, Boolean(error) || deletionHistory.length === 0);
     if (error) {
         const message = isMissingDeletionHistoryTable(error)
             ? 'Deletion history is not set up yet. Run supabase/update.sql in Supabase.'
@@ -1242,7 +1723,7 @@ function renderDeletionHistory(error) {
 
 async function clearDeletionHistory() {
     if (!requireAdmin()) return;
-    if (!confirm('Clear the deletion history? This does not restore deleted items.')) return;
+    if (!(await confirmDialog('Clear the deletion history? This does not restore deleted items.'))) return;
 
     const { data, error } = await sb.from('deletion_history')
         .delete()

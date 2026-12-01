@@ -34,11 +34,10 @@ Roles are stored in Supabase profiles. Registration only offers student, faculty
 
 ## Supabase setup
 
-1. Create a Supabase project and configure authentication for the campus account workflow. The app expects the existing `profiles`, `items`, `claims`, and `app_settings` tables, the `pending_claim_item_ids` RPC, and the app's existing read, insert, and update policies.
-2. Create the `item-images` Storage bucket as public and the `claim-ids` bucket as private. Configure the existing upload/read rules for the app; the migration below adds administrator deletion access and administrator access to private claim-ID objects.
-3. In the Supabase SQL Editor, run [`supabase/update.sql`](./supabase/update.sql). It creates the `is_admin()` helper and deletion-history table, enables admin-only history policies, adds item and claim delete policies, ensures item deletion cascades to its claims, and adds the required Storage policies. It is designed to be safe to run again. Review the migration and back up your database before applying schema changes.
-4. Configure `SUPABASE_URL` and the publishable/anon key in `script.js` with the values from the Supabase project API settings. Never put a service-role key in this static app. RLS policies—not JavaScript role checks—must enforce authorization.
-5. Confirm that administrator profiles have `role = 'admin'` and that no public registration path can grant that role.
+1. Create a Supabase project. Follow [`supabase/SETUP.md`](./supabase/SETUP.md) for dashboard setup, email confirmation, and test-account guidance.
+2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql). It creates the core tables, signup trigger, RPC, RLS policies, buckets, and Storage policies. Review the schema before running it against a project that already contains data.
+3. Configure `SUPABASE_URL` and the publishable key in `script.js` using the project's API settings. Never put a service-role key in this static app. RLS policies—not JavaScript role checks—must enforce authorization.
+4. Register the first account with an `@neu.edu.ph` email, then promote that profile to `admin` using the SQL in the setup guide. Public registration must never grant the admin role.
 
 The migration assumes the core application tables, the `profiles.role` column, and the `claims.item_id` / `items.id` relationship already exist. It does not create or rename those core tables.
 

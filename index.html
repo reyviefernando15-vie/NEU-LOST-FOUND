@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Campus Lost and Found Information System | NEU</title>
-    <meta name="theme-color" content="#075c4b">
+    <meta name="theme-color" content="#0b3d91">
     <meta name="description" content="Find lost belongings and reunite found items with the NEU community.">
     <link rel="icon" type="image/png" href="assets/neu-logo.png">
     <!-- FontAwesome Icons -->
@@ -13,17 +13,23 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <a id="skip-to-content" class="skip-link" href="#login-page">Skip to content</a>
 
-    <section id="login-page" class="login-page" aria-labelledby="login-page-title">
+    <section id="login-page" class="login-page" aria-labelledby="login-page-title" tabindex="-1">
         <div class="login-showcase">
             <div class="login-brand">
                 <img src="assets/neu-logo.png" alt="NEU logo" class="logo-img">
-                <span>NEU · CICS</span>
+                <span>NEW ERA UNIVERSITY <span class="brand-divider">/</span> CICS</span>
             </div>
             <div class="login-welcome">
                 <p class="login-eyebrow">CAMPUS LOST &amp; FOUND</p>
                 <h1 id="login-page-title">Find what matters.<br>Return what’s found.</h1>
                 <p>Sign in with your NEU account to search campus reports, submit claims, and keep track of your activity.</p>
+                <ul class="login-benefits">
+                    <li><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Search recent campus reports</span></li>
+                    <li><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>Verify ownership securely</span></li>
+                    <li><i class="fa-solid fa-bell" aria-hidden="true"></i><span>Follow your claim in My Activity</span></li>
+                </ul>
             </div>
             <div class="login-showcase-footer">
                 <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
@@ -53,6 +59,9 @@
                         <div class="login-input-wrap">
                             <i class="fa-solid fa-lock" aria-hidden="true"></i>
                             <input type="password" id="login-password" class="form-control" placeholder="Enter your password" autocomplete="current-password" required>
+                            <button type="button" class="password-toggle" onclick="togglePasswordVisibility('login-password', this)" aria-label="Show password" aria-pressed="false">
+                                <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                            </button>
                         </div>
                     </div>
                     <p class="login-security-note"><i class="fa-solid fa-circle-info"></i> Use your official @neu.edu.ph account.</p>
@@ -69,7 +78,8 @@
                     </div>
                     <div class="form-group">
                         <label for="register-email">NEU email</label>
-                        <input type="email" id="register-email" class="form-control" placeholder="you@neu.edu.ph" autocomplete="email" required>
+                        <input type="email" id="register-email" class="form-control" placeholder="you@neu.edu.ph" autocomplete="email" oninput="validateNeuEmail()" aria-describedby="register-email-error" required>
+                        <p id="register-email-error" class="field-error" aria-live="polite"></p>
                     </div>
                     <div class="form-row">
                         <div class="form-group">
@@ -87,7 +97,13 @@
                     </div>
                     <div class="form-group">
                         <label for="register-password">Password (at least 8 characters)</label>
-                        <input type="password" id="register-password" class="form-control" minlength="8" autocomplete="new-password" required>
+                        <div class="password-field">
+                            <input type="password" id="register-password" class="form-control" minlength="8" autocomplete="new-password" oninput="updatePasswordHint()" aria-describedby="register-password-hint" required>
+                            <button type="button" class="password-toggle" onclick="togglePasswordVisibility('register-password', this)" aria-label="Show password" aria-pressed="false">
+                                <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <p id="register-password-hint" class="field-hint" aria-live="polite">Use at least 8 characters.</p>
                     </div>
                     <button type="submit" class="btn btn-submit login-submit">Create Account <i class="fa-solid fa-arrow-right"></i></button>
                     <p class="login-switch">Already registered? <button type="button" onclick="showLogin()">Back to sign in</button></p>
@@ -110,15 +126,29 @@
                     <p class="brand-subtitle">New Era University - CICS</p>
                 </div>
             </div>
-            <div class="nav-actions">
-                <span id="account-label" class="account-label hidden"></span>
+            <div class="nav-controls">
+                <button type="button" class="icon-button theme-toggle" id="theme-toggle" onclick="toggleTheme()" aria-label="Switch to dark mode" title="Toggle color theme">
+                    <i class="fa-solid fa-moon" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="icon-button nav-menu-toggle" id="nav-menu-toggle" onclick="toggleMobileMenu()" aria-label="Open navigation menu" aria-controls="nav-actions" aria-expanded="false">
+                    <i class="fa-solid fa-bars" aria-hidden="true"></i>
+                </button>
+            </div>
+            <nav class="nav-actions" id="nav-actions" aria-label="Account and app actions">
+                <div id="account-identity" class="account-identity hidden">
+                    <span id="account-avatar" class="account-avatar" aria-hidden="true"></span>
+                    <span class="account-copy">
+                        <span id="account-label" class="account-label hidden"></span>
+                        <span id="account-role-badge" class="role-badge hidden"></span>
+                    </span>
+                </div>
                 <button type="button" onclick="openAuthModal()" class="btn btn-secondary nav-login" id="auth-toggle">
                     Sign In / Register
                 </button>
-                <button type="button" onclick="signOut()" class="btn btn-secondary hidden" id="signout-button">
+                <button type="button" onclick="runButtonAction(this, signOut)" class="btn btn-secondary hidden" id="signout-button">
                     Sign Out
                 </button>
-                <button type="button" onclick="openActivityModal()" class="btn btn-secondary nav-login hidden" id="activity-toggle">
+                <button type="button" onclick="runButtonAction(this, openActivityModal)" class="btn btn-secondary nav-login hidden" id="activity-toggle">
                     <i class="fa-solid fa-clock-rotate-left"></i> My Activity
                 </button>
                 <button type="button" onclick="toggleAdminPanel()" class="btn btn-admin hidden" id="admin-toggle">
@@ -127,24 +157,37 @@
                 <button type="button" onclick="openReportModal()" class="btn btn-primary hidden" id="report-item-button">
                     <i class="fa-solid fa-plus"></i> Report Item
                 </button>
-            </div>
+            </nav>
         </div>
     </header>
 
     <!-- MAIN CONTAINER -->
-    <main class="main-container">
+    <main class="main-container" id="main-content">
 
-        <div id="report-notice" class="info-banner">
+        <section class="hero-strip" aria-labelledby="hero-title">
+            <div class="hero-icon"><i class="fa-solid fa-handshake-angle" aria-hidden="true"></i></div>
+            <div>
+                <p class="hero-eyebrow">A helpful campus starts here</p>
+                <h2 id="hero-title">A little care can bring something back.</h2>
+                <p>Search recent reports or let Campus Security know when you find something.</p>
+            </div>
+            <span class="hero-decoration" aria-hidden="true"><i class="fa-solid fa-location-dot"></i></span>
+        </section>
+
+        <div id="report-notice" class="info-banner" role="note">
             <i class="fa-solid fa-circle-info"></i>
             <span><strong>Lost or found something?</strong> Please go to the Campus Security / Admin office so they can post the report here. You can then search the list below and submit a claim for your item.</span>
+            <button type="button" class="banner-dismiss" onclick="dismissReportNotice()" aria-label="Dismiss information message">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
         </div>
 
         <!-- DASHBOARD STATISTICS -->
         <div id="stats-section" class="hidden">
         <div class="retention-controls">
             <span id="stats-since" class="retention-note"></span>
-            <button type="button" onclick="resetStats()" class="btn btn-secondary">Reset stats</button>
-            <button type="button" onclick="showAllTimeStats()" class="btn btn-secondary">Show all-time</button>
+            <button type="button" onclick="runButtonAction(this, resetStats)" class="btn btn-secondary">Reset stats</button>
+            <button type="button" onclick="runButtonAction(this, showAllTimeStats)" class="btn btn-secondary">Show all-time</button>
         </div>
         <section class="stats-grid">
             <div class="stat-card">
@@ -192,32 +235,47 @@
 
         <!-- SEARCH AND FILTER SECTION -->
         <section class="filter-section">
-            <div class="filter-group">
-                <div class="search-box">
-                    <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
-                    <input type="search" id="search-input" oninput="renderItems()" placeholder="Search by item name, description, or location..." class="form-control" aria-label="Search reported items">
+            <details class="filters-details" id="filters-details" open>
+                <summary class="filters-summary">
+                    <span><i class="fa-solid fa-sliders" aria-hidden="true"></i> Search and filters</span>
+                    <i class="fa-solid fa-chevron-down summary-chevron" aria-hidden="true"></i>
+                </summary>
+                <div class="filter-group">
+                    <div class="search-box">
+                        <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+                        <input type="search" id="search-input" oninput="renderItems()" placeholder="Search item, description, or location" class="form-control" aria-label="Search reported items">
+                        <button type="button" id="search-clear" class="search-clear" onclick="clearSearch()" aria-label="Clear search" title="Clear search">
+                            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                        </button>
+                    </div>
+
+                    <select id="filter-status" onchange="renderItems()" class="form-control select-control" aria-label="Filter by item status">
+                        <option value="All">All statuses</option>
+                        <option value="Lost">Lost</option>
+                        <option value="Found">Found</option>
+                        <option value="Under Review">Under review</option>
+                        <option value="Claimed">Claimed</option>
+                        <option value="Archived">Archived</option>
+                        <option value="Disposed">Disposed</option>
+                    </select>
+
+                    <select id="filter-category" onchange="renderItems()" class="form-control select-control" aria-label="Filter by item category">
+                        <option value="All">All categories</option>
+                        <option value="Electronics">Electronics</option>
+                        <option value="Documents/IDs">Documents / IDs</option>
+                        <option value="Accessories">Accessories</option>
+                        <option value="Keys">Keys</option>
+                        <option value="Bags">Bags</option>
+                        <option value="Others">Others</option>
+                    </select>
                 </div>
-
-                <select id="filter-status" onchange="renderItems()" class="form-control select-control" aria-label="Filter by item status">
-                    <option value="All">All Statuses</option>
-                    <option value="Lost">Lost</option>
-                    <option value="Found">Found</option>
-                    <option value="Under Review">Under Review</option>
-                    <option value="Claimed">Claimed / Resolved</option>
-                    <option value="Archived">Archived</option>
-                    <option value="Disposed">Disposed</option>
-                </select>
-
-                <select id="filter-category" onchange="renderItems()" class="form-control select-control" aria-label="Filter by item category">
-                    <option value="All">All Categories</option>
-                    <option value="Electronics">Electronics</option>
-                    <option value="Documents/IDs">Documents / IDs</option>
-                    <option value="Accessories">Accessories</option>
-                    <option value="Keys">Keys</option>
-                    <option value="Bags">Bags</option>
-                    <option value="Others">Others</option>
-                </select>
-            </div>
+                <div class="quick-filters" role="group" aria-label="Quick filter by status">
+                    <button type="button" class="filter-chip is-active" data-quick-filter="All" onclick="setQuickFilter('All')" aria-pressed="true">All <span id="count-filter-all">0</span></button>
+                    <button type="button" class="filter-chip" data-quick-filter="Lost" onclick="setQuickFilter('Lost')" aria-pressed="false">Lost <span id="count-filter-lost">0</span></button>
+                    <button type="button" class="filter-chip" data-quick-filter="Found" onclick="setQuickFilter('Found')" aria-pressed="false">Found <span id="count-filter-found">0</span></button>
+                    <button type="button" class="filter-chip" data-quick-filter="Claimed" onclick="setQuickFilter('Claimed')" aria-pressed="false">Claimed <span id="count-filter-claimed">0</span></button>
+                </div>
+            </details>
         </section>
 
         <!-- ITEMS GRID DISPLAY -->
@@ -227,7 +285,16 @@
                     <p class="section-eyebrow">CAMPUS COMMUNITY</p>
                     <h2>Recent reports</h2>
                 </div>
-                <p class="section-caption">Browse reports and help reunite belongings with their owners.</p>
+                <div class="results-tools">
+                    <p id="items-count" class="items-count" aria-live="polite">Showing 0 items</p>
+                    <label class="sort-control" for="sort-order">
+                        <span>Sort</span>
+                        <select id="sort-order" class="form-control" onchange="renderItems()">
+                            <option value="newest">Newest first</option>
+                            <option value="oldest">Oldest first</option>
+                        </select>
+                    </label>
+                </div>
             </div>
             <div id="items-grid" class="items-grid" aria-busy="true">
                 <article class="item-card skeleton-card" aria-hidden="true">
@@ -246,7 +313,9 @@
             <p id="items-load-error" class="load-error hidden" role="alert">Reports couldn’t be loaded right now. Please try again in a moment.</p>
             <div id="no-results" class="no-results hidden" role="status" aria-live="polite">
                 <i class="fa-solid fa-box-open no-results-icon"></i>
-                <p>No reported items match your criteria.</p>
+                <h3>No matching reports</h3>
+                <p>Try a different search or clear the filters to see more campus items.</p>
+                <button type="button" class="btn btn-secondary" onclick="clearFilters()">Clear filters</button>
             </div>
         </section>
 
@@ -258,7 +327,40 @@
                 </div>
                 <button type="button" onclick="toggleAdminPanel()" class="btn btn-secondary">Close Console</button>
             </div>
+            <div class="admin-tabs" role="tablist" aria-label="Admin console sections">
+                <button type="button" id="admin-tab-reports" class="admin-tab is-active" role="tab" aria-selected="true" aria-controls="admin-tabpanel-reports" onclick="showAdminTab('reports')">
+                    Reports <span id="admin-reports-badge" class="tab-badge">0</span>
+                </button>
+                <button type="button" id="admin-tab-claims" class="admin-tab" role="tab" aria-selected="false" aria-controls="admin-tabpanel-claims" onclick="showAdminTab('claims')">
+                    Claims <span id="admin-claims-badge" class="tab-badge">0</span>
+                </button>
+                <button type="button" id="admin-tab-inventory" class="admin-tab" role="tab" aria-selected="false" aria-controls="admin-tabpanel-inventory" onclick="showAdminTab('inventory')">
+                    Inventory <span id="admin-inventory-badge" class="tab-badge">0</span>
+                </button>
+            </div>
             <div class="admin-workflow">
+                <div class="admin-tab-panels">
+                    <section id="admin-tabpanel-reports" class="admin-section admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-reports">
+                        <h3>Pending Item Reports</h3>
+                        <div id="admin-reports" class="admin-claims"></div>
+                    </section>
+                    <section id="admin-tabpanel-claims" class="admin-section admin-tab-panel hidden" role="tabpanel" aria-labelledby="admin-tab-claims" hidden>
+                        <h3>Pending Claim Requests</h3>
+                        <div id="admin-claims" class="admin-claims"></div>
+                    </section>
+                    <section id="admin-tabpanel-inventory" class="admin-section admin-tab-panel hidden" role="tabpanel" aria-labelledby="admin-tab-inventory" hidden>
+                        <h3>Physical Item Handling &amp; Retention</h3>
+                        <div class="retention-controls">
+                            <label for="retention-days">Retention period</label>
+                            <select id="retention-days" class="form-control select-control">
+                                <option value="60">60 days</option>
+                                <option value="90" selected>90 days</option>
+                            </select>
+                            <button type="button" onclick="runButtonAction(this, archiveEligibleItems)" class="btn btn-secondary">Archive eligible items</button>
+                        </div>
+                        <div id="admin-inventory" class="admin-claims"></div>
+                    </section>
+                </div>
                 <section class="admin-section export-section" aria-labelledby="export-title">
                     <h3 id="export-title">Export Data (CSV)</h3>
                     <div class="export-filters">
@@ -284,36 +386,16 @@
                         </div>
                     </div>
                     <div class="export-buttons">
-                        <button type="button" class="btn btn-secondary" id="export-items" onclick="exportItems()">Export Items</button>
-                        <button type="button" class="btn btn-secondary" id="export-claims" onclick="exportClaims()">Export Claims</button>
-                        <button type="button" class="btn btn-secondary" id="export-history" onclick="exportDeletionHistory()">Export Deletion History</button>
-                        <button type="button" class="btn btn-primary" id="export-all" onclick="exportAll()">Export All</button>
+                        <button type="button" class="btn btn-secondary" id="export-items" onclick="runButtonAction(this, exportItems)">Export Items</button>
+                        <button type="button" class="btn btn-secondary" id="export-claims" onclick="runButtonAction(this, exportClaims)">Export Claims</button>
+                        <button type="button" class="btn btn-secondary" id="export-history" onclick="runButtonAction(this, exportDeletionHistory)">Export Deletion History</button>
+                        <button type="button" class="btn btn-primary" id="export-all" onclick="runButtonAction(this, exportAll)">Export All</button>
                     </div>
-                </section>
-                <section class="admin-section">
-                    <h3>Pending Item Reports</h3>
-                    <div id="admin-reports" class="admin-claims"></div>
-                </section>
-                <section class="admin-section">
-                    <h3>Pending Claim Requests</h3>
-                    <div id="admin-claims" class="admin-claims"></div>
-                </section>
-                <section class="admin-section">
-                    <h3>Physical Item Handling & Retention</h3>
-                    <div class="retention-controls">
-                        <label for="retention-days">Retention period</label>
-                        <select id="retention-days" class="form-control select-control">
-                            <option value="60">60 days</option>
-                            <option value="90" selected>90 days</option>
-                        </select>
-                        <button type="button" onclick="archiveEligibleItems()" class="btn btn-secondary">Archive eligible items</button>
-                    </div>
-                    <div id="admin-inventory" class="admin-claims"></div>
                 </section>
                 <section class="admin-section" aria-labelledby="admin-history-title">
                     <div class="admin-history-heading">
                         <h3 id="admin-history-title">Deletion History</h3>
-                        <button type="button" id="clear-history-button" onclick="clearDeletionHistory()" class="btn btn-reject" disabled>Clear history</button>
+                        <button type="button" id="clear-history-button" onclick="runButtonAction(this, clearDeletionHistory)" class="btn btn-reject" disabled>Clear history</button>
                     </div>
                     <div id="admin-history" class="admin-claims" aria-live="polite"></div>
                 </section>
@@ -326,12 +408,13 @@
     <footer class="footer">
         <p>&copy; 2026 New Era University - Campus Lost and Found Information System</p>
         <p class="footer-sub">Prepared by IT Development Team (Pingal, Fernando, Feranil, Tolentino)</p>
+        <p class="footer-privacy">Please handle personal information and exported records responsibly.</p>
     </footer>
     </div>
 
     <!-- MODAL 1: REPORT ITEM FORM -->
     <div id="report-modal" class="modal-backdrop hidden">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="report-modal-title" tabindex="-1">
             <div class="modal-header">
                 <h3 id="report-modal-title">Report an Item</h3>
                 <button type="button" onclick="closeReportModal()" class="close-btn" aria-label="Close report form"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -381,7 +464,18 @@
 
                 <div class="form-group">
                     <label for="form-image-file">Photo (Optional, max 10 MB)</label>
-                    <input type="file" id="form-image-file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="form-control">
+                    <div class="upload-dropzone" ondragover="handleUploadDragOver(event)" ondragleave="handleUploadDragLeave(event)" ondrop="handleUploadDrop(event,'form-image-file','form-image-preview')">
+                        <input type="file" id="form-image-file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-describedby="form-image-help" onchange="previewUpload(event,'form-image-preview')">
+                        <span class="upload-prompt"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i><strong>Choose a photo</strong><small>or drag and drop JPEG, PNG, or WebP up to 10 MB</small></span>
+                    </div>
+                    <p id="form-image-help" class="field-hint">The photo is optional. You can also provide an HTTP(S) image URL below.</p>
+                    <div id="form-image-preview" class="upload-preview hidden" aria-live="polite">
+                        <img alt="Selected item photo preview">
+                        <span class="upload-preview-copy"><strong class="upload-file-name"></strong><small class="upload-file-size"></small></span>
+                        <button type="button" class="icon-button upload-remove" onclick="removeUploadPreview('form-image-file','form-image-preview')" aria-label="Remove selected item photo">
+                            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                        </button>
+                    </div>
                 </div>
 
                 <div class="form-group">
@@ -404,7 +498,7 @@
 
     <!-- MODAL 2: ITEM DETAILS & CLAIM WORKFLOW -->
     <div id="detail-modal" class="modal-backdrop hidden">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="detail-title" tabindex="-1">
             <div class="modal-header">
                 <h3 id="detail-title">Item Details</h3>
                 <button type="button" onclick="closeDetailModal()" class="close-btn" aria-label="Close item details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -418,18 +512,23 @@
                     <span id="detail-category" class="badge badge-category"></span>
                 </div>
 
-                <div class="detail-meta">
-                    <p><strong><i class="fa-solid fa-location-dot"></i> Location:</strong> <span id="detail-location"></span></p>
-                    <p><strong><i class="fa-solid fa-calendar"></i> Date:</strong> <span id="detail-date"></span></p>
-                    <p><strong><i class="fa-solid fa-user"></i> Reported By:</strong> <span id="detail-contact"></span></p>
-                    <p><strong><i class="fa-solid fa-align-left"></i> Description:</strong></p>
+                <div class="detail-meta detail-info-grid">
+                    <p class="detail-info"><strong><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Location</strong><span id="detail-location"></span></p>
+                    <p class="detail-info"><strong><i class="fa-solid fa-calendar" aria-hidden="true"></i> Date</strong><span id="detail-date"></span></p>
+                    <p class="detail-info"><strong><i class="fa-solid fa-user" aria-hidden="true"></i> Reported by</strong><span id="detail-contact"></span></p>
+                    <p class="detail-description-label"><strong><i class="fa-solid fa-align-left" aria-hidden="true"></i> Description</strong></p>
                     <p id="detail-description" class="detail-description-box"></p>
                 </div>
 
                 <!-- Claim Form Section -->
                 <div id="claim-section" class="claim-section">
                     <h4>Verification & Claim Request</h4>
-                    <p class="claim-sub">To claim this item, fill in your details, describe proof of ownership (unique marks, serial number, etc.) and attach a photo of your school ID. Only admins can see your ID.</p>
+                    <p class="claim-sub">Share enough detail to help Campus Security verify that the item belongs to you. Only admins can see your school ID photo.</p>
+                    <ol class="claim-steps">
+                        <li><span>1</span><strong>Describe proof</strong></li>
+                        <li><span>2</span><strong>Upload your ID</strong></li>
+                        <li><span>3</span><strong>Wait for review</strong></li>
+                    </ol>
                     
                     <form id="claim-form" onsubmit="handleClaimSubmit(event)" class="modal-form">
                         <div class="form-group">
@@ -452,9 +551,23 @@
                         </div>
                         <div class="form-group">
                             <label for="claim-id-photo">Photo of your school ID (required, max 10 MB)</label>
-                            <input type="file" id="claim-id-photo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="form-control" required>
+                            <div class="upload-dropzone" ondragover="handleUploadDragOver(event)" ondragleave="handleUploadDragLeave(event)" ondrop="handleUploadDrop(event,'claim-id-photo','claim-id-preview')">
+                                <input type="file" id="claim-id-photo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-describedby="claim-id-help" onchange="previewUpload(event,'claim-id-preview')" required>
+                                <span class="upload-prompt"><i class="fa-solid fa-id-card" aria-hidden="true"></i><strong>Choose your school ID photo</strong><small>JPEG, PNG, or WebP up to 10 MB</small></span>
+                            </div>
+                            <p id="claim-id-help" class="field-hint">Only authorized admins can view this private upload.</p>
+                            <div id="claim-id-preview" class="upload-preview hidden" aria-live="polite">
+                                <img alt="Selected school ID photo preview">
+                                <span class="upload-preview-copy"><strong class="upload-file-name"></strong><small class="upload-file-size"></small></span>
+                                <button type="button" class="icon-button upload-remove" onclick="removeUploadPreview('claim-id-photo','claim-id-preview')" aria-label="Remove selected school ID photo">
+                                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                                </button>
+                            </div>
                         </div>
-                        <button type="submit" class="btn btn-claim">Submit Ownership Claim</button>
+                        <div class="modal-actions claim-actions">
+                            <button type="button" onclick="closeDetailModal()" class="btn btn-ghost">Cancel</button>
+                            <button type="submit" class="btn btn-primary btn-claim">Submit Ownership Claim</button>
+                        </div>
                     </form>
                 </div>
                 <p id="claim-message" class="claim-message hidden"></p>
@@ -463,12 +576,36 @@
     </div>
 
     <div id="activity-modal" class="modal-backdrop hidden">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="activity-modal-title">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="activity-modal-title" tabindex="-1">
             <div class="modal-header">
                 <h3 id="activity-modal-title">My Activity</h3>
                 <button type="button" onclick="closeActivityModal()" class="close-btn" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div id="activity-body" class="detail-body"></div>
+        </div>
+    </div>
+
+    <div id="claim-id-lightbox" class="modal-backdrop hidden" role="presentation">
+        <div class="lightbox-card" role="dialog" aria-modal="true" aria-labelledby="claim-id-lightbox-title" tabindex="-1">
+            <div class="modal-header">
+                <h3 id="claim-id-lightbox-title">School ID photo</h3>
+                <button type="button" onclick="closeClaimIdLightbox()" class="close-btn" aria-label="Close school ID photo">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </div>
+            <img id="claim-id-lightbox-image" class="lightbox-image" alt="Claimant school ID photo">
+        </div>
+    </div>
+
+    <div id="confirm-modal" class="modal-backdrop hidden" role="presentation">
+        <div class="modal-card confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" tabindex="-1">
+            <div class="confirm-icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div>
+            <h2 id="confirm-title">Please confirm</h2>
+            <p id="confirm-message"></p>
+            <div class="modal-actions confirm-actions">
+                <button type="button" class="btn btn-secondary" onclick="resolveConfirmDialog(false)">Cancel</button>
+                <button type="button" class="btn btn-danger" onclick="resolveConfirmDialog(true)">Continue</button>
+            </div>
         </div>
     </div>
 
