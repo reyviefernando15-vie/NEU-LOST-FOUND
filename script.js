@@ -19,6 +19,25 @@ let deletionHistory = [];
 let currentUser = null;
 let selectedItemId = null;
 let adminPanelOpen = false;
+let statsResetAt = null;
+
+const ITEM_EXPORT_COLUMNS = [
+    'id', 'title', 'type', 'category', 'location', 'date', 'date_reported',
+    'description', 'contact', 'status', 'report_status', 'storage_status', 'archived_at'
+];
+const CLAIM_EXPORT_COLUMNS = [
+    'claim_id', 'item_id', 'item_title', 'claimant_name', 'claimant_contact',
+    'proof_description', 'status', 'claim_date'
+];
+const DELETION_EXPORT_COLUMNS = [
+    'title', 'item_type', 'category', 'claims_deleted', 'deleted_by_name', 'deleted_at'
+];
+const MAX_UPLOAD_SIZE = 10 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALL_EXPORT_COLUMNS = [
+    'record_type',
+    ...new Set([...ITEM_EXPORT_COLUMNS, ...CLAIM_EXPORT_COLUMNS, ...DELETION_EXPORT_COLUMNS])
+];
 
 document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('form-date').value = getCurrentLocalDateTime();
@@ -49,6 +68,7 @@ async function loadData() {
         grid.setAttribute('aria-busy', 'false');
         document.getElementById('items-load-error').classList.remove('hidden');
         toast('Could not load data from Supabase: ' + failed.error.message);
+        await loadAdminStats();
         return;
     }
     items = itemsRes.data.map(toItem);
@@ -60,8 +80,18 @@ async function loadData() {
         .map(id => ({ claimId: 'pending-' + id, itemId: id, claimantUserId: null, status: 'Pending' }));
     claims = [...realClaims, ...stubs];
     renderItems();
-    updateStatistics();
+    await loadAdminStats();
     if (adminPanelOpen) renderAdminConsole();
+}
+
+async function loadAdminStats() {
+    statsResetAt = null;
+    if (currentUser?.role === 'admin') {
+        const { data } = await sb.from('app_settings').select('value').eq('key', 'stats_reset_at').maybeSingle();
+        statsResetAt = data?.value || null;
+    }
+    updateStatistics();
+    updateAdminBadge();
 }
 
 async function finishWrite(res) {
@@ -79,6 +109,24 @@ function getCurrentLocalDateTime() {
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     return now.toISOString().slice(0, 16);
+}
+
+function getHttpUrl(value) {
+    if (!value) return '';
+    try {
+        const url = new URL(value);
+        return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+    } catch {
+        return '';
+    }
+}
+
+function isAllowedImageFile(file) {
+    return Boolean(file && ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase()));
+}
+
+function getImageExtension(mimeType) {
+    return ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' })[mimeType.toLowerCase()];
 }
 
 function formatItemDate(value) {
@@ -119,45 +167,72 @@ function showRegistration() {
     document.getElementById('register-name').focus();
 }
 
+async function withSubmitLoading(event, action) {
+    const button = event.submitter;
+    const originalText = button?.textContent;
+    if (button) {
+        button.disabled = true;
+        button.textContent = 'Please wait…';
+    }
+    try {
+        await action();
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
+    }
+}
+
 async function handleRegistration(event) {
-    event.preventDefault();
-    const form = document.getElementById('register-form');
-    if (!form.reportValidity()) return;
-    const email = document.getElementById('register-email').value.trim().toLowerCase();
-    if (!email.endsWith('@neu.edu.ph')) {
-        toast('Registration is limited to an @neu.edu.ph email address.');
-        document.getElementById('register-email').focus();
-        return;
-    }
-    const { data, error } = await sb.auth.signUp({
-        email,
-        password: document.getElementById('register-password').value,
-        options: { data: {
-            full_name: document.getElementById('register-name').value.trim(),
-            role: document.getElementById('register-role').value,
-            contact_number: document.getElementById('register-contact').value.trim()
-        } }
+    return withSubmitLoading(event, async () => {
+        event.preventDefault();
+        const form = document.getElementById('register-form');
+        if (!form.reportValidity()) return;
+        const email = document.getElementById('register-email').value.trim().toLowerCase();
+        if (!email.endsWith('@neu.edu.ph')) {
+            toast('Registration is limited to an @neu.edu.ph email address.');
+            document.getElementById('register-email').focus();
+            return;
+        }
+        const role = document.getElementById('register-role').value;
+        if (!['student', 'faculty', 'staff'].includes(role)) {
+            toast('Choose student, faculty, or staff as your role.', 'error');
+            document.getElementById('register-role').focus();
+            return;
+        }
+        const { data, error } = await sb.auth.signUp({
+            email,
+            password: document.getElementById('register-password').value,
+            options: { data: {
+                full_name: document.getElementById('register-name').value.trim(),
+                role,
+                contact_number: document.getElementById('register-contact').value.trim()
+            } }
+        });
+        if (error) { toast('Registration failed: ' + error.message); return; }
+        if (!data.session) {
+            toast('Account created. Please confirm your email, then sign in.');
+            showLogin();
+            document.getElementById('login-email').value = email;
+            return;
+        }
+        await signInUser(data.user);
     });
-    if (error) { toast('Registration failed: ' + error.message); return; }
-    if (!data.session) {
-        toast('Account created. Please confirm your email, then sign in.');
-        showLogin();
-        document.getElementById('login-email').value = email;
-        return;
-    }
-    await signInUser(data.user);
 }
 
 async function handleLogin(event) {
-    event.preventDefault();
-    const form = document.getElementById('login-form');
-    if (!form.reportValidity()) return;
-    const { data, error } = await sb.auth.signInWithPassword({
-        email: document.getElementById('login-email').value.trim().toLowerCase(),
-        password: document.getElementById('login-password').value
+    return withSubmitLoading(event, async () => {
+        event.preventDefault();
+        const form = document.getElementById('login-form');
+        if (!form.reportValidity()) return;
+        const { data, error } = await sb.auth.signInWithPassword({
+            email: document.getElementById('login-email').value.trim().toLowerCase(),
+            password: document.getElementById('login-password').value
+        });
+        if (error) { toast('Sign in failed: ' + error.message); return; }
+        await signInUser(data.user);
     });
-    if (error) { toast('Sign in failed: ' + error.message); return; }
-    await signInUser(data.user);
 }
 
 async function signInUser(authUser) {
@@ -189,6 +264,12 @@ function updateAccountControls() {
     const label = document.getElementById('account-label');
     label.textContent = signedIn ? `${currentUser.fullName} · ${currentUser.role}` : '';
     label.classList.toggle('hidden', !signedIn);
+    document.getElementById('login-page').classList.toggle('hidden', signedIn);
+    document.getElementById('app-shell').classList.toggle('hidden', !signedIn);
+    document.getElementById('activity-toggle').classList.toggle('hidden', !currentUser || currentUser.role === 'admin');
+    document.getElementById('stats-section').classList.toggle('hidden', currentUser?.role !== 'admin');
+    document.getElementById('report-item-button').classList.toggle('hidden', currentUser?.role !== 'admin');
+    document.getElementById('report-notice').classList.toggle('hidden', currentUser?.role === 'admin');
 }
 
 function requireSignedInUser() {
@@ -238,7 +319,7 @@ function renderItems() {
         card.dataset.itemId = item.id;
 
         const image = document.createElement('img');
-        image.src = item.image || 'https://via.placeholder.com/400x200?text=No+Image';
+        image.src = getHttpUrl(item.image) || 'https://via.placeholder.com/400x200?text=No+Image';
         image.alt = item.title;
         image.loading = 'lazy';
         image.decoding = 'async';
@@ -271,17 +352,27 @@ function renderItems() {
         button.textContent = 'View Details & Claim';
         button.addEventListener('click', () => openDetailModal(item.id));
         body.append(top, title, location, description, button);
+        if (currentUser?.role === 'admin') {
+            if (['Lost', 'Found'].includes(item.status)) {
+                body.appendChild(createActionButton('Cancel report', 'btn-reject btn-card-admin', () => cancelReport(item.id)));
+            }
+            body.appendChild(createActionButton('Delete permanently', 'btn-secondary btn-card-admin', () => deleteItem(item.id)));
+        }
         card.appendChild(body);
         grid.appendChild(card);
     });
 }
 
 function updateStatistics() {
-    const publishedItems = items.filter(item => item.reportStatus === 'Approved');
-    document.getElementById('stat-total').innerText = items.filter(item => item.reportStatus !== 'Rejected').length;
-    document.getElementById('stat-lost').innerText = publishedItems.filter(item => item.status === 'Lost').length;
-    document.getElementById('stat-found').innerText = publishedItems.filter(item => item.status === 'Found').length;
-    document.getElementById('stat-claimed').innerText = publishedItems.filter(item => item.status === 'Claimed').length;
+    const since = statsResetAt ? new Date(statsResetAt).getTime() : 0;
+    const counted = items.filter(item => new Date(item.dateReported).getTime() >= since);
+    const published = counted.filter(item => item.reportStatus === 'Approved');
+    document.getElementById('stat-total').textContent = counted.filter(item => item.reportStatus !== 'Rejected' && item.status !== 'Cancelled').length;
+    document.getElementById('stat-lost').textContent = published.filter(item => item.status === 'Lost').length;
+    document.getElementById('stat-found').textContent = published.filter(item => item.status === 'Found').length;
+    document.getElementById('stat-claimed').textContent = published.filter(item => item.status === 'Claimed').length;
+    document.getElementById('stats-since').textContent = statsResetAt
+        ? 'Counting reports since ' + new Date(statsResetAt).toLocaleString() : 'Counting all reports (all-time)';
 }
 
 function openReportModal() {
@@ -301,21 +392,25 @@ function openDetailModal(id) {
     const item = items.find(entry => entry.id === id && entry.reportStatus === 'Approved');
     if (!item) return;
 
-    document.getElementById('detail-title').innerText = item.title;
-    document.getElementById('detail-location').innerText = item.location;
-    document.getElementById('detail-date').innerText = formatItemDate(item.date);
-    document.getElementById('detail-contact').innerText = item.contact;
-    document.getElementById('detail-description').innerText = item.description;
-    document.getElementById('detail-category').innerText = item.category;
-    document.getElementById('detail-img').src = item.image || 'https://via.placeholder.com/400x200?text=No+Image';
+    document.getElementById('detail-title').textContent = item.title;
+    document.getElementById('detail-location').textContent = item.location;
+    document.getElementById('detail-date').textContent = formatItemDate(item.date);
+    document.getElementById('detail-contact').textContent = item.contact;
+    document.getElementById('detail-description').textContent = item.description;
+    document.getElementById('detail-category').textContent = item.category;
+    document.getElementById('detail-img').src = getHttpUrl(item.image) || 'https://via.placeholder.com/400x200?text=No+Image';
     const statusEl = document.getElementById('detail-status');
-    statusEl.innerText = item.status;
+    statusEl.textContent = item.status;
     statusEl.className = `badge ${item.status === 'Lost' ? 'badge-lost' : item.status === 'Found' ? 'badge-found' : 'badge-claimed'}`;
 
     const claimSection = document.getElementById('claim-section');
     const claimMessage = document.getElementById('claim-message');
     const pendingClaim = claims.find(claim => claim.itemId === id && claim.status === 'Pending');
     const myClaim = claims.find(claim => claim.itemId === id && claim.claimantUserId === currentUser?.id && claim.status === 'Pending');
+    if (currentUser) {
+        document.getElementById('claim-name').value = currentUser.fullName;
+        document.getElementById('claim-contact').value = currentUser.contactNumber || '';
+    }
     if (item.status === 'Claimed' || ['Archived', 'Disposed'].includes(item.status)) {
         claimSection.classList.add('hidden');
         claimMessage.classList.add('hidden');
@@ -330,6 +425,16 @@ function openDetailModal(id) {
         claimMessage.classList.toggle('hidden', Boolean(currentUser && currentUser.role !== 'admin'));
         if (!currentUser) claimMessage.textContent = 'Sign in with an NEU demo account to submit a claim.';
         else if (currentUser.role === 'admin') claimMessage.textContent = 'Admin accounts review claims in the admin console.';
+    }
+    const canClaim = !['Claimed', 'Archived', 'Disposed'].includes(item.status);
+    if (!currentUser && canClaim && !pendingClaim) {
+        claimMessage.textContent = 'Is this yours? Sign in with your @neu.edu.ph account to claim it. ';
+        claimMessage.appendChild(createActionButton('Sign in', 'btn-submit', () => { closeDetailModal(); openAuthModal(); }));
+        claimMessage.classList.remove('hidden');
+    } else if (currentUser && item.reportedByUserId === currentUser.id && !claimSection.classList.contains('hidden')) {
+        claimSection.classList.add('hidden');
+        claimMessage.textContent = "You reported this item, so you can't claim it. Track it in My Activity.";
+        claimMessage.classList.remove('hidden');
     }
     document.getElementById('detail-modal').classList.remove('hidden');
 }
@@ -350,9 +455,13 @@ function toggleAdminPanel() {
         document.getElementById('admin-reports').replaceChildren();
         document.getElementById('admin-claims').replaceChildren();
         document.getElementById('admin-inventory').replaceChildren();
+        document.getElementById('admin-history').replaceChildren();
+        document.getElementById('clear-history-button').disabled = true;
+        deletionHistory = [];
         return;
     }
     renderAdminConsole();
+    loadDeletionHistory();
     document.getElementById('admin-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -361,7 +470,199 @@ function renderAdminConsole() {
     renderPendingReports();
     renderPendingClaims();
     renderInventory();
-    loadDeletionHistory();
+    renderDeletionHistory();
+}
+
+function toCsv(rows, columns) {
+    const escapeCell = value => {
+        let text = value === null || value === undefined ? '' : String(value);
+        if (/^[=+\-@]/.test(text)) text = "'" + text;
+        return /[\",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    return [
+        columns.map(escapeCell).join(','),
+        ...rows.map(row => columns.map(column => escapeCell(row[column])).join(','))
+    ].join('\r\n');
+}
+
+function downloadCsv(filename, text) {
+    const blob = new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function getFilteredItemsForExport(sourceItems = items) {
+    const from = document.getElementById('export-from-date').value;
+    const to = document.getElementById('export-to-date').value;
+    const status = document.getElementById('export-status').value;
+    const fromTime = from ? new Date(`${from}T00:00:00`).getTime() : null;
+    const toTime = to ? new Date(`${to}T23:59:59.999`).getTime() : null;
+
+    return sourceItems.filter(item => {
+        if (status !== 'All' && item.status !== status) return false;
+        if (fromTime === null && toTime === null) return true;
+        const reportedAt = new Date(item.dateReported || item.date).getTime();
+        if (!Number.isFinite(reportedAt)) return false;
+        return (fromTime === null || reportedAt >= fromTime) &&
+            (toTime === null || reportedAt <= toTime);
+    });
+}
+
+function toItemExportRow(item) {
+    return {
+        id: item.id,
+        title: item.title,
+        type: item.type,
+        category: item.category,
+        location: item.location,
+        date: item.date,
+        date_reported: item.dateReported,
+        description: item.description,
+        contact: item.contact,
+        status: item.status,
+        report_status: item.reportStatus,
+        storage_status: item.storageStatus,
+        archived_at: item.archivedAt
+    };
+}
+
+async function fetchAllExportRows(table, columns) {
+    const rows = [];
+    let offset = 0;
+    const pageSize = 1000;
+    while (true) {
+        const { data, error } = await sb.from(table).select(columns).range(offset, offset + pageSize - 1);
+        if (error) return { data: null, error };
+        const page = data || [];
+        rows.push(...page);
+        if (page.length < pageSize) return { data: rows, error: null };
+        offset += pageSize;
+    }
+}
+
+function showExportError(name, error) {
+    if (name === 'deletion history' && isMissingDeletionHistoryTable(error)) {
+        toast('Deletion history is not set up yet. Run supabase/update.sql in Supabase.', 'error');
+        return;
+    }
+    toast(`Could not export ${name}: ${error.message}`, 'error');
+}
+
+function exportFilename(name) {
+    return `neu-lost-found-${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+}
+
+async function exportItems() {
+    if (!requireAdmin()) return;
+    const result = await fetchAllExportRows(
+        'items',
+        'id,title,type,category,location,date,date_reported,description,contact,status,report_status,storage_status,archived_at'
+    );
+    if (result.error) { showExportError('items', result.error); return; }
+    const rows = getFilteredItemsForExport(result.data.map(toItem)).map(toItemExportRow);
+    if (rows.length === 0) { toast('Nothing to export.'); return; }
+    downloadCsv(exportFilename('items'), toCsv(rows, ITEM_EXPORT_COLUMNS));
+    toast(`Exported ${rows.length} rows.`);
+}
+
+async function exportClaims() {
+    if (!requireAdmin()) return;
+    const result = await fetchAllExportRows(
+        'claims',
+        'claim_id,item_id,claimant_name,claimant_contact,proof_description,status,claim_date'
+    );
+    if (result.error) { showExportError('claims', result.error); return; }
+    const itemTitles = new Map(items.map(item => [String(item.id), item.title]));
+    const rows = result.data.map(claim => ({
+        claim_id: claim.claim_id,
+        item_id: claim.item_id,
+        item_title: itemTitles.get(String(claim.item_id)) || '',
+        claimant_name: claim.claimant_name,
+        claimant_contact: claim.claimant_contact,
+        proof_description: claim.proof_description,
+        status: claim.status,
+        claim_date: claim.claim_date
+    }));
+    if (rows.length === 0) { toast('Nothing to export.'); return; }
+    downloadCsv(exportFilename('claims'), toCsv(rows, CLAIM_EXPORT_COLUMNS));
+    toast(`Exported ${rows.length} rows.`);
+}
+
+async function exportDeletionHistory() {
+    if (!requireAdmin()) return;
+    const result = await fetchAllExportRows(
+        'deletion_history',
+        'title,item_type,category,claims_deleted,deleted_by_name,deleted_at'
+    );
+    if (result.error) { showExportError('deletion history', result.error); return; }
+    const rows = result.data.map(row => ({
+        title: row.title,
+        item_type: row.item_type,
+        category: row.category,
+        claims_deleted: row.claims_deleted,
+        deleted_by_name: row.deleted_by_name,
+        deleted_at: row.deleted_at
+    }));
+    if (rows.length === 0) { toast('Nothing to export.'); return; }
+    downloadCsv(exportFilename('deletion-history'), toCsv(rows, DELETION_EXPORT_COLUMNS));
+    toast(`Exported ${rows.length} rows.`);
+}
+
+async function exportAll() {
+    if (!requireAdmin()) return;
+    const [itemsResult, claimsResult, historyResult] = await Promise.all([
+        fetchAllExportRows(
+            'items',
+            'id,title,type,category,location,date,date_reported,description,contact,status,report_status,storage_status,archived_at'
+        ),
+        fetchAllExportRows(
+            'claims',
+            'claim_id,item_id,claimant_name,claimant_contact,proof_description,status,claim_date'
+        ),
+        fetchAllExportRows(
+            'deletion_history',
+            'title,item_type,category,claims_deleted,deleted_by_name,deleted_at'
+        )
+    ]);
+    if (itemsResult.error) { showExportError('items', itemsResult.error); return; }
+    if (claimsResult.error) { showExportError('claims', claimsResult.error); return; }
+    if (historyResult.error) { showExportError('deletion history', historyResult.error); return; }
+
+    const exportItemRows = itemsResult.data.map(toItem);
+    const itemTitles = new Map(exportItemRows.map(item => [String(item.id), item.title]));
+    const rows = [
+        ...getFilteredItemsForExport(exportItemRows).map(item => ({ record_type: 'item', ...toItemExportRow(item) })),
+        ...claimsResult.data.map(claim => ({
+            record_type: 'claim',
+            claim_id: claim.claim_id,
+            item_id: claim.item_id,
+            item_title: itemTitles.get(String(claim.item_id)) || '',
+            claimant_name: claim.claimant_name,
+            claimant_contact: claim.claimant_contact,
+            proof_description: claim.proof_description,
+            status: claim.status,
+            claim_date: claim.claim_date
+        })),
+        ...historyResult.data.map(row => ({
+            record_type: 'deletion history',
+            title: row.title,
+            item_type: row.item_type,
+            category: row.category,
+            claims_deleted: row.claims_deleted,
+            deleted_by_name: row.deleted_by_name,
+            deleted_at: row.deleted_at
+        }))
+    ];
+    if (rows.length === 0) { toast('Nothing to export.'); return; }
+    downloadCsv(exportFilename('all-data'), toCsv(rows, ALL_EXPORT_COLUMNS));
+    toast(`Exported ${rows.length} rows.`);
 }
 
 function createAdminCard(titleText, detailText) {
@@ -390,9 +691,10 @@ function renderPendingReports() {
         const description = document.createElement('p');
         description.textContent = item.description;
         card.appendChild(description);
-        if (item.image) {
+        const imageUrl = getHttpUrl(item.image);
+        if (imageUrl) {
             const image = document.createElement('img');
-            image.src = item.image;
+            image.src = imageUrl;
             image.alt = `Submitted photo of ${item.title}`;
             image.className = 'admin-item-image';
             card.appendChild(image);
@@ -570,102 +872,115 @@ function hasReachedRetention(item, days = Number(document.getElementById('retent
 }
 
 async function handleReportSubmit(event) {
-    event.preventDefault();
-    if (!requireAdmin()) { toast('Only admins can report items.'); return; }
-    const form = document.getElementById('report-form');
-    if (!form.reportValidity()) return;
-    const requiredFields = ['form-title', 'form-category', 'form-date', 'form-location', 'form-description', 'form-contact'];
-    const emptyField = requiredFields.map(id => document.getElementById(id)).find(field => !field.value.trim());
-    if (emptyField) {
-        toast('Please complete all required fields.');
-        emptyField.focus();
-        return;
-    }
-
-    const type = document.getElementById('form-type').value;
-    const imageFile = document.getElementById('form-image-file').files[0];
-    let image = document.getElementById('form-image').value.trim();
-    if (imageFile) {
-        if (!imageFile.type.startsWith('image/')) { toast('Please select a valid image file.'); return; }
-        if (imageFile.size > 10 * 1024 * 1024) { toast('The photo must be 10 MB or smaller.'); return; }
-        const ext = (imageFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-        const path = `${currentUser.id}/${Date.now()}.${ext}`;
-        const photo = await compressImage(imageFile, 1200, 0.8);
-        const upload = await sb.storage.from('item-images').upload(path, photo, { contentType: photo.type });
-        if (upload.error) {
-            console.error(upload.error);
-            toast('Photo upload failed: ' + upload.error.message);
+    return withSubmitLoading(event, async () => {
+        event.preventDefault();
+        if (!requireAdmin()) { toast('Only admins can report items.'); return; }
+        const form = document.getElementById('report-form');
+        if (!form.reportValidity()) return;
+        const requiredFields = ['form-title', 'form-category', 'form-date', 'form-location', 'form-description', 'form-contact'];
+        const emptyField = requiredFields.map(id => document.getElementById(id)).find(field => !field.value.trim());
+        if (emptyField) {
+            toast('Please complete all required fields.');
+            emptyField.focus();
             return;
         }
-        image = sb.storage.from('item-images').getPublicUrl(path).data.publicUrl;
-    }
 
-    const isAdmin = currentUser.role === 'admin';
-    const res = await sb.from('items').insert({
-        title: document.getElementById('form-title').value.trim(),
-        type,
-        category: document.getElementById('form-category').value,
-        location: document.getElementById('form-location').value.trim(),
-        date: new Date(document.getElementById('form-date').value).toISOString(),
-        description: document.getElementById('form-description').value.trim(),
-        contact: document.getElementById('form-contact').value.trim(),
-        image: image || 'https://images.unsplash.com/photo-1584438784894-089d6a62b8fa?auto=format&fit=crop&q=80&w=400',
-        status: type,
-        reported_by_user_id: currentUser.id,
-        report_status: isAdmin ? 'Approved' : 'Pending',
-        reviewed_by_admin_id: isAdmin ? currentUser.id : null,
-        storage_status: type === 'Found' && isAdmin ? 'In Storage' : 'Not in storage'
+        const type = document.getElementById('form-type').value;
+        const imageFile = document.getElementById('form-image-file').files[0];
+        let image = document.getElementById('form-image').value.trim();
+        if (image && !getHttpUrl(image)) {
+            toast('Image URL must use http:// or https://.', 'error');
+            document.getElementById('form-image').focus();
+            return;
+        }
+        if (imageFile) {
+            if (!isAllowedImageFile(imageFile)) {
+                toast('Please select a JPEG, PNG, or WebP image file.', 'error');
+                return;
+            }
+            if (imageFile.size > MAX_UPLOAD_SIZE) { toast('The photo must be 10 MB or smaller.', 'error'); return; }
+            const photo = await compressImage(imageFile, 1200, 0.8);
+            const path = `${currentUser.id}/${Date.now()}.${getImageExtension(photo.type)}`;
+            const upload = await sb.storage.from('item-images').upload(path, photo, { contentType: photo.type });
+            if (upload.error) {
+                console.error(upload.error);
+                toast('Photo upload failed: ' + upload.error.message);
+                return;
+            }
+            image = sb.storage.from('item-images').getPublicUrl(path).data.publicUrl;
+        }
+
+        const isAdmin = currentUser.role === 'admin';
+        const res = await sb.from('items').insert({
+            title: document.getElementById('form-title').value.trim(),
+            type,
+            category: document.getElementById('form-category').value,
+            location: document.getElementById('form-location').value.trim(),
+            date: new Date(document.getElementById('form-date').value).toISOString(),
+            description: document.getElementById('form-description').value.trim(),
+            contact: document.getElementById('form-contact').value.trim(),
+            image: image || 'https://images.unsplash.com/photo-1584438784894-089d6a62b8fa?auto=format&fit=crop&q=80&w=400',
+            status: type,
+            reported_by_user_id: currentUser.id,
+            report_status: isAdmin ? 'Approved' : 'Pending',
+            reviewed_by_admin_id: isAdmin ? currentUser.id : null,
+            storage_status: type === 'Found' && isAdmin ? 'In Storage' : 'Not in storage'
+        });
+        if (!(await finishWrite(res))) return;
+        closeReportModal();
+        toast(isAdmin ? 'Item entered into the system.' : 'Report submitted! An admin will verify it first. Track it in My Activity.');
     });
-    if (!(await finishWrite(res))) return;
-    closeReportModal();
-    toast(isAdmin ? 'Item entered into the system.' : 'Report submitted! An admin will verify it first. Track it in My Activity.');
 }
 
 async function handleClaimSubmit(event) {
-    event.preventDefault();
-    if (!requireSignedInUser() || currentUser.role === 'admin') return;
-    const form = document.getElementById('claim-form');
-    if (!form.reportValidity()) return;
-    const val = id => document.getElementById(id).value.trim();
-    if (!val('claim-name') || !val('claim-student-id') || !val('claim-contact') || !val('claim-proof')) {
-        toast('Please complete all required fields.');
-        return;
-    }
-    const idFile = document.getElementById('claim-id-photo').files[0];
-    if (!idFile || !idFile.type.startsWith('image/')) { toast('Please attach a photo of your school ID (image file).'); return; }
-    if (idFile.size > 10 * 1024 * 1024) { toast('The ID photo must be 10 MB or smaller.'); return; }
-    const item = items.find(entry => entry.id === selectedItemId && entry.reportStatus === 'Approved');
-    if (!item || (item.status !== 'Lost' && item.status !== 'Found')) {
-        toast('This item is not currently available for a claim.');
-        return;
-    }
-    if (item.reportedByUserId === currentUser.id) {
-        toast('You cannot submit a claim on an item you reported yourself.');
-        return;
-    }
-    const ext = (idFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-    const path = `${currentUser.id}/${Date.now()}.${ext}`;
-    const idPhoto = await compressImage(idFile, 1600, 0.85);
-    const upload = await sb.storage.from('claim-ids').upload(path, idPhoto, { contentType: idPhoto.type });
-    if (upload.error) { console.error(upload.error); toast('ID photo upload failed: ' + upload.error.message); return; }
-    const res = await sb.from('claims').insert({
-        item_id: item.id,
-        claimant_user_id: currentUser.id,
-        proof_description: val('claim-proof'),
-        claimant_name: val('claim-name'),
-        student_id_number: val('claim-student-id'),
-        claimant_contact: val('claim-contact'),
-        id_photo_path: path
+    return withSubmitLoading(event, async () => {
+        event.preventDefault();
+        if (!requireSignedInUser() || currentUser.role === 'admin') return;
+        const form = document.getElementById('claim-form');
+        if (!form.reportValidity()) return;
+        const val = id => document.getElementById(id).value.trim();
+        if (!val('claim-name') || !val('claim-student-id') || !val('claim-contact') || !val('claim-proof')) {
+            toast('Please complete all required fields.');
+            return;
+        }
+        const idFile = document.getElementById('claim-id-photo').files[0];
+        if (!idFile || !isAllowedImageFile(idFile)) {
+            toast('Please attach a JPEG, PNG, or WebP photo of your school ID.', 'error');
+            return;
+        }
+        if (idFile.size > MAX_UPLOAD_SIZE) { toast('The ID photo must be 10 MB or smaller.', 'error'); return; }
+        const item = items.find(entry => entry.id === selectedItemId && entry.reportStatus === 'Approved');
+        if (!item || (item.status !== 'Lost' && item.status !== 'Found')) {
+            toast('This item is not currently available for a claim.');
+            return;
+        }
+        if (item.reportedByUserId === currentUser.id) {
+            toast('You cannot submit a claim on an item you reported yourself.');
+            return;
+        }
+        const idPhoto = await compressImage(idFile, 1600, 0.85);
+        const path = `${currentUser.id}/${Date.now()}.${getImageExtension(idPhoto.type)}`;
+        const upload = await sb.storage.from('claim-ids').upload(path, idPhoto, { contentType: idPhoto.type });
+        if (upload.error) { console.error(upload.error); toast('ID photo upload failed: ' + upload.error.message); return; }
+        const res = await sb.from('claims').insert({
+            item_id: item.id,
+            claimant_user_id: currentUser.id,
+            proof_description: val('claim-proof'),
+            claimant_name: val('claim-name'),
+            student_id_number: val('claim-student-id'),
+            claimant_contact: val('claim-contact'),
+            id_photo_path: path
+        });
+        if (res.error) await sb.storage.from('claim-ids').remove([path]);
+        if (res.error && res.error.code === '23505') {
+            toast('A claim for this item is already waiting for admin review.');
+            await loadData();
+            return;
+        }
+        if (!(await finishWrite(res))) return;
+        closeDetailModal();
+        toast('Claim submitted! Track it in My Activity.');
     });
-    if (res.error) await sb.storage.from('claim-ids').remove([path]);
-    if (res.error && res.error.code === '23505') {
-        toast('A claim for this item is already waiting for admin review.');
-        await loadData();
-        return;
-    }
-    if (!(await finishWrite(res))) return;
-    closeDetailModal();
-    toast('Claim submitted! Track it in My Activity.');
 }
 
 // ====== FRIENDLY UX LAYER ======
@@ -687,29 +1002,6 @@ function toast(message, type) {
     setTimeout(() => t.remove(), 5000);
 }
 
-// disable submit buttons while a request is running (prevents double submits)
-['handleLogin', 'handleRegistration', 'handleReportSubmit', 'handleClaimSubmit'].forEach(name => {
-    const original = window[name];
-    window[name] = async function (event) {
-        const btn = event.submitter;
-        if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = 'Please wait…'; }
-        try { await original(event); }
-        finally { if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label; } }
-    };
-});
-
-const _updateAccountControls = updateAccountControls;
-updateAccountControls = function () {
-    _updateAccountControls();
-    const signedIn = Boolean(currentUser);
-    document.getElementById('login-page').classList.toggle('hidden', signedIn);
-    document.getElementById('app-shell').classList.toggle('hidden', !signedIn);
-    document.getElementById('activity-toggle').classList.toggle('hidden', !currentUser || currentUser.role === 'admin');
-    document.getElementById('stats-section').classList.toggle('hidden', currentUser?.role !== 'admin');
-    document.getElementById('report-item-button').classList.toggle('hidden', currentUser?.role !== 'admin');
-    document.getElementById('report-notice').classList.toggle('hidden', currentUser?.role === 'admin');
-};
-
 function updateAdminBadge() {
     const badge = document.getElementById('admin-badge');
     const n = items.filter(i => i.reportStatus === 'Pending').length +
@@ -717,43 +1009,6 @@ function updateAdminBadge() {
     badge.textContent = n;
     badge.classList.toggle('hidden', currentUser?.role !== 'admin' || n === 0);
 }
-const _loadData = loadData;
-loadData = async function () {
-    await _loadData();
-    statsResetAt = null;
-    if (currentUser?.role === 'admin') {
-        const { data } = await sb.from('app_settings').select('value').eq('key', 'stats_reset_at').maybeSingle();
-        statsResetAt = data?.value || null;
-    }
-    updateStatistics();
-    updateAdminBadge();
-};
-
-// clearer messages in the item detail window
-const _openDetailModal = openDetailModal;
-openDetailModal = function (id) {
-    _openDetailModal(id);
-    const item = items.find(e => e.id === id);
-    if (currentUser) {
-        document.getElementById('claim-name').value = currentUser.fullName;
-        document.getElementById('claim-contact').value = currentUser.contactNumber || '';
-    }
-    if (!item) return;
-    const section = document.getElementById('claim-section');
-    const msg = document.getElementById('claim-message');
-    const open = !['Claimed', 'Archived', 'Disposed'].includes(item.status);
-    const pending = claims.some(c => c.itemId === id && c.status === 'Pending');
-    if (!currentUser && open && !pending) {
-        msg.textContent = 'Is this yours? Sign in with your @neu.edu.ph account to claim it. ';
-        msg.appendChild(createActionButton('Sign in', 'btn-submit', () => { closeDetailModal(); openAuthModal(); }));
-        msg.classList.remove('hidden');
-    } else if (currentUser && item.reportedByUserId === currentUser.id && !section.classList.contains('hidden')) {
-        section.classList.add('hidden');
-        msg.textContent = "You reported this item, so you can't claim it. Track it in My Activity.";
-        msg.classList.remove('hidden');
-    }
-};
-
 // My Activity: students see the status of their own reports and claims
 async function openActivityModal() {
     if (!requireSignedInUser()) return;
@@ -798,20 +1053,6 @@ function renderActivity() {
 }
 
 // ====== ADMIN-ONLY STATS, STATS RESET, CANCEL REPORTS ======
-let statsResetAt = null;
-
-updateStatistics = function () {
-    const since = statsResetAt ? new Date(statsResetAt).getTime() : 0;
-    const counted = items.filter(i => new Date(i.dateReported).getTime() >= since);
-    const published = counted.filter(i => i.reportStatus === 'Approved');
-    document.getElementById('stat-total').innerText = counted.filter(i => i.reportStatus !== 'Rejected' && i.status !== 'Cancelled').length;
-    document.getElementById('stat-lost').innerText = published.filter(i => i.status === 'Lost').length;
-    document.getElementById('stat-found').innerText = published.filter(i => i.status === 'Found').length;
-    document.getElementById('stat-claimed').innerText = published.filter(i => i.status === 'Claimed').length;
-    document.getElementById('stats-since').textContent = statsResetAt
-        ? 'Counting reports since ' + new Date(statsResetAt).toLocaleString() : 'Counting all reports (all-time)';
-};
-
 async function setStatsReset(value) {
     if (!requireAdmin()) return;
     if (value && !confirm('Reset the statistics to zero? No reports are deleted. Counting just starts from now.')) return;
@@ -836,22 +1077,6 @@ async function cancelReport(itemId) {
     if (await finishWrite(res)) toast('Report cancelled.');
 }
 
-
-// Admin actions directly on the item cards (replaces the separate "Manage Active Reports" list)
-const _renderItems = renderItems;
-renderItems = function () {
-    _renderItems();
-    if (currentUser?.role !== 'admin') return;
-    document.querySelectorAll('#items-grid .item-card').forEach(card => {
-        const item = items.find(i => String(i.id) === card.dataset.itemId);
-        if (!item) return;
-        const body = card.querySelector('.card-body');
-        if (['Lost', 'Found'].includes(item.status)) {
-            body.appendChild(createActionButton('Cancel report', 'btn-reject btn-card-admin', () => cancelReport(item.id)));
-        }
-        body.appendChild(createActionButton('Delete permanently', 'btn-secondary btn-card-admin', () => deleteItem(item.id)));
-    });
-};
 
 // Admin opens the claimant's school ID photo (private bucket, short-lived link)
 async function viewClaimId(path) {
@@ -894,7 +1119,7 @@ async function deleteItem(itemId) {
         return;
     }
     if (!deleted.data || deleted.data.length === 0) {
-        toast('Delete failed: the database did not remove the item; check the admin delete policy.', 'error');
+        toast('Delete failed: the database did not remove the item. Check the admin delete policy in Supabase.', 'error');
         await loadData();
         return;
     }
@@ -915,13 +1140,29 @@ async function deleteItem(itemId) {
     const marker = '/item-images/';
     const imageAt = (item.image || '').indexOf(marker);
     if (imageAt >= 0) {
-        const imagePath = decodeURIComponent(item.image.slice(imageAt + marker.length));
-        const imageRemoval = await sb.storage.from('item-images').remove([imagePath]);
-        if (imageRemoval.error) storageWarning = true;
+        try {
+            const imagePath = decodeURIComponent(item.image.slice(imageAt + marker.length));
+            const imageRemoval = await sb.storage.from('item-images').remove([imagePath]);
+            if (imageRemoval.error) {
+                storageWarning = true;
+                console.warn('Item photo cleanup failed:', imageRemoval.error);
+            }
+        } catch (error) {
+            storageWarning = true;
+            console.warn('Item photo cleanup failed:', error);
+        }
     }
     if (idPaths.length > 0) {
-        const idRemoval = await sb.storage.from('claim-ids').remove(idPaths);
-        if (idRemoval.error) storageWarning = true;
+        try {
+            const idRemoval = await sb.storage.from('claim-ids').remove(idPaths);
+            if (idRemoval.error) {
+                storageWarning = true;
+                console.warn('Claim ID photo cleanup failed:', idRemoval.error);
+            }
+        } catch (error) {
+            storageWarning = true;
+            console.warn('Claim ID photo cleanup failed:', error);
+        }
     }
 
     const historyError = await logDeletion(item, itemClaims.length);
@@ -931,20 +1172,20 @@ async function deleteItem(itemId) {
 
     if (historyError) {
         const detail = isMissingDeletionHistoryTable(historyError)
-            ? 'The deletion history table is missing. Run supabase/deletion_history.sql in Supabase.'
+            ? 'The deletion history table is missing. Run supabase/update.sql in Supabase.'
             : 'Deletion history could not be saved: ' + historyError.message;
         toast(detail, 'error');
     }
     if (storageWarning) toast('The item was deleted, but one or more photo files could not be removed.', 'error');
 }
 
-async function logDeletion(item, claimsDeleted) {
+async function logDeletion(item, claimCount) {
     const { error } = await sb.from('deletion_history').insert({
         item_id: String(item.id),
         title: item.title,
         item_type: item.type,
         category: item.category,
-        claims_deleted: claimsDeleted,
+        claims_deleted: claimCount,
         deleted_by: currentUser.id,
         deleted_by_name: currentUser.fullName
     });
@@ -965,11 +1206,11 @@ async function loadDeletionHistory() {
         .limit(100);
     if (error) {
         deletionHistory = [];
-        renderDeletionHistory(error);
+        if (adminPanelOpen) renderDeletionHistory(error);
         return false;
     }
     deletionHistory = data || [];
-    renderDeletionHistory();
+    if (adminPanelOpen) renderDeletionHistory();
     return true;
 }
 
@@ -982,7 +1223,7 @@ function renderDeletionHistory(error) {
     clearButton.disabled = Boolean(error) || deletionHistory.length === 0;
     if (error) {
         const message = isMissingDeletionHistoryTable(error)
-            ? 'Deletion history is not set up yet. Run supabase/deletion_history.sql in Supabase.'
+            ? 'Deletion history is not set up yet. Run supabase/update.sql in Supabase.'
             : 'Could not load deletion history: ' + error.message;
         container.appendChild(createEmptyMessage(message));
         return;
@@ -1009,13 +1250,23 @@ async function clearDeletionHistory() {
         .select('id');
     if (error) {
         const message = isMissingDeletionHistoryTable(error)
-            ? 'Deletion history is not set up yet. Run supabase/deletion_history.sql in Supabase.'
+            ? 'Deletion history is not set up yet. Run supabase/update.sql in Supabase.'
             : 'Could not clear deletion history: ' + error.message;
         toast(message, 'error');
         return;
     }
     if (!data || data.length === 0) {
         toast('No history rows were removed. Check the admin delete policy.', 'error');
+        await loadDeletionHistory();
+        return;
+    }
+    const verification = await sb.from('deletion_history').select('id').limit(1);
+    if (verification.error) {
+        toast('Could not verify deletion history was cleared: ' + verification.error.message, 'error');
+        return;
+    }
+    if (verification.data?.length) {
+        toast('Could not verify deletion history was cleared: rows still remain.', 'error');
         await loadDeletionHistory();
         return;
     }
