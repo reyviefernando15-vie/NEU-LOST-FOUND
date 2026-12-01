@@ -41,7 +41,15 @@ async function loadData() {
         currentUser ? sb.from('profiles').select('*') : { data: [] }
     ]);
     const failed = [itemsRes, stubsRes, claimsRes, usersRes].find(r => r.error);
-    if (failed) { console.error(failed.error); toast('Could not load data from Supabase: ' + failed.error.message); return; }
+    if (failed) {
+        console.error(failed.error);
+        const grid = document.getElementById('items-grid');
+        grid.replaceChildren();
+        grid.setAttribute('aria-busy', 'false');
+        document.getElementById('items-load-error').classList.remove('hidden');
+        toast('Could not load data from Supabase: ' + failed.error.message);
+        return;
+    }
     items = itemsRes.data.map(toItem);
     users = usersRes.data.map(toUser);
     const realClaims = claimsRes.data.map(toClaim);
@@ -196,6 +204,8 @@ function requireAdmin() {
 function renderItems() {
     const grid = document.getElementById('items-grid');
     const noResults = document.getElementById('no-results');
+    grid.setAttribute('aria-busy', 'false');
+    document.getElementById('items-load-error').classList.add('hidden');
     const searchVal = document.getElementById('search-input').value.trim().toLowerCase();
     const statusVal = document.getElementById('filter-status').value;
     const categoryVal = document.getElementById('filter-category').value;

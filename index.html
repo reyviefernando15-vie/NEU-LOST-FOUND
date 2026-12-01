@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Campus Lost and Found Information System | NEU</title>
+    <meta name="theme-color" content="#075c4b">
+    <meta name="description" content="Find lost belongings and reunite found items with the NEU community.">
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
@@ -14,7 +16,7 @@
     <section id="login-page" class="login-page" aria-labelledby="login-page-title">
         <div class="login-showcase">
             <div class="login-brand">
-                <span class="login-brand-icon"><i class="fa-solid fa-magnifying-glass-location"></i></span>
+                <span class="login-brand-icon"><i class="fa-solid fa-magnifying-glass-location" aria-hidden="true"></i></span>
                 <span>NEU · CICS</span>
             </div>
             <div class="login-welcome">
@@ -23,7 +25,7 @@
                 <p>Sign in with your NEU account to search campus reports, submit claims, and keep track of your activity.</p>
             </div>
             <div class="login-showcase-footer">
-                <i class="fa-solid fa-shield-halved"></i>
+                <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
                 <span>For the NEU community</span>
             </div>
         </div>
@@ -31,7 +33,7 @@
         <div class="login-side">
             <div class="login-card">
                 <div class="login-mobile-brand">
-                    <i class="fa-solid fa-magnifying-glass-location"></i>
+                    <i class="fa-solid fa-magnifying-glass-location" aria-hidden="true"></i>
                     <span>NEU Campus Lost &amp; Found</span>
                 </div>
                 <h2 id="auth-title">Welcome back</h2>
@@ -101,7 +103,7 @@
     <header class="navbar">
         <div class="nav-container">
             <div class="brand">
-                <i class="fa-solid fa-magnifying-glass-location brand-icon"></i>
+                <i class="fa-solid fa-magnifying-glass-location brand-icon" aria-hidden="true"></i>
                 <div>
                     <h1 class="brand-title">Campus Lost & Found</h1>
                     <p class="brand-subtitle">New Era University - CICS</p>
@@ -109,19 +111,19 @@
             </div>
             <div class="nav-actions">
                 <span id="account-label" class="account-label hidden"></span>
-                <button onclick="openAuthModal()" class="btn btn-secondary nav-login" id="auth-toggle">
+                <button type="button" onclick="openAuthModal()" class="btn btn-secondary nav-login" id="auth-toggle">
                     Sign In / Register
                 </button>
-                <button onclick="signOut()" class="btn btn-secondary hidden" id="signout-button">
+                <button type="button" onclick="signOut()" class="btn btn-secondary hidden" id="signout-button">
                     Sign Out
                 </button>
-                <button onclick="openActivityModal()" class="btn btn-secondary nav-login hidden" id="activity-toggle">
+                <button type="button" onclick="openActivityModal()" class="btn btn-secondary nav-login hidden" id="activity-toggle">
                     <i class="fa-solid fa-clock-rotate-left"></i> My Activity
                 </button>
-                <button onclick="toggleAdminPanel()" class="btn btn-admin hidden" id="admin-toggle">
+                <button type="button" onclick="toggleAdminPanel()" class="btn btn-admin hidden" id="admin-toggle">
                     <i class="fa-solid fa-shield-halved"></i> Admin Console <span id="admin-badge" class="nav-badge hidden"></span>
                 </button>
-                <button onclick="openReportModal()" class="btn btn-primary hidden" id="report-item-button">
+                <button type="button" onclick="openReportModal()" class="btn btn-primary hidden" id="report-item-button">
                     <i class="fa-solid fa-plus"></i> Report Item
                 </button>
             </div>
@@ -191,11 +193,11 @@
         <section class="filter-section">
             <div class="filter-group">
                 <div class="search-box">
-                    <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                    <input type="text" id="search-input" oninput="renderItems()" placeholder="Search by item name, description, or location..." class="form-control">
+                    <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+                    <input type="search" id="search-input" oninput="renderItems()" placeholder="Search by item name, description, or location..." class="form-control" aria-label="Search reported items">
                 </div>
 
-                <select id="filter-status" onchange="renderItems()" class="form-control select-control">
+                <select id="filter-status" onchange="renderItems()" class="form-control select-control" aria-label="Filter by item status">
                     <option value="All">All Statuses</option>
                     <option value="Lost">Lost</option>
                     <option value="Found">Found</option>
@@ -205,7 +207,7 @@
                     <option value="Disposed">Disposed</option>
                 </select>
 
-                <select id="filter-category" onchange="renderItems()" class="form-control select-control">
+                <select id="filter-category" onchange="renderItems()" class="form-control select-control" aria-label="Filter by item category">
                     <option value="All">All Categories</option>
                     <option value="Electronics">Electronics</option>
                     <option value="Documents/IDs">Documents / IDs</option>
@@ -218,11 +220,30 @@
         </section>
 
         <!-- ITEMS GRID DISPLAY -->
-        <section>
-            <div id="items-grid" class="items-grid">
-                <p class="admin-empty">Loading items…</p>
+        <section aria-label="Campus item reports">
+            <div class="section-heading">
+                <div>
+                    <p class="section-eyebrow">CAMPUS COMMUNITY</p>
+                    <h2>Recent reports</h2>
+                </div>
+                <p class="section-caption">Browse reports and help reunite belongings with their owners.</p>
             </div>
-            <div id="no-results" class="no-results hidden">
+            <div id="items-grid" class="items-grid" aria-busy="true">
+                <article class="item-card skeleton-card" aria-hidden="true">
+                    <div class="skeleton skeleton-image"></div>
+                    <div class="card-body"><div class="skeleton skeleton-line short"></div><div class="skeleton skeleton-line title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-button"></div></div>
+                </article>
+                <article class="item-card skeleton-card" aria-hidden="true">
+                    <div class="skeleton skeleton-image"></div>
+                    <div class="card-body"><div class="skeleton skeleton-line short"></div><div class="skeleton skeleton-line title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-button"></div></div>
+                </article>
+                <article class="item-card skeleton-card" aria-hidden="true">
+                    <div class="skeleton skeleton-image"></div>
+                    <div class="card-body"><div class="skeleton skeleton-line short"></div><div class="skeleton skeleton-line title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-button"></div></div>
+                </article>
+            </div>
+            <p id="items-load-error" class="load-error hidden" role="alert">Reports couldn’t be loaded right now. Please try again in a moment.</p>
+            <div id="no-results" class="no-results hidden" role="status" aria-live="polite">
                 <i class="fa-solid fa-box-open no-results-icon"></i>
                 <p>No reported items match your criteria.</p>
             </div>
@@ -271,15 +292,15 @@
 
     <!-- MODAL 1: REPORT ITEM FORM -->
     <div id="report-modal" class="modal-backdrop hidden">
-        <div class="modal-card">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
             <div class="modal-header">
-                <h3>Report an Item</h3>
-                <button onclick="closeReportModal()" class="close-btn"><i class="fa-solid fa-xmark"></i></button>
+                <h3 id="report-modal-title">Report an Item</h3>
+                <button type="button" onclick="closeReportModal()" class="close-btn" aria-label="Close report form"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </div>
 
             <form id="report-form" onsubmit="handleReportSubmit(event)" class="modal-form">
                 <div class="form-group">
-                    <label>Report Type</label>
+                    <label for="form-type">Report Type</label>
                     <select id="form-type" class="form-control" required>
                         <option value="Lost">I Lost Something (Lost Item)</option>
                         <option value="Found">I Found Something (Found Item)</option>
@@ -287,13 +308,13 @@
                 </div>
 
                 <div class="form-group">
-                    <label>Item Title</label>
+                    <label for="form-title">Item Title</label>
                     <input type="text" id="form-title" placeholder="e.g., Blue Tumbler, Student ID" class="form-control" required>
                 </div>
 
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Category</label>
+                        <label for="form-category">Category</label>
                         <select id="form-category" class="form-control" required>
                             <option value="Electronics">Electronics</option>
                             <option value="Documents/IDs">Documents / IDs</option>
@@ -304,18 +325,18 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Date and Time</label>
+                        <label for="form-date">Date and Time</label>
                         <input type="datetime-local" id="form-date" class="form-control" required>
                     </div>
                 </div>
 
                 <div class="form-group">
-                    <label>Location (Building / Room)</label>
+                    <label for="form-location">Location (Building / Room)</label>
                     <input type="text" id="form-location" placeholder="e.g., Main Building M415, Library 2nd Floor" class="form-control" required>
                 </div>
 
                 <div class="form-group">
-                    <label>Description</label>
+                    <label for="form-description">Description</label>
                     <textarea id="form-description" rows="3" placeholder="Provide distinct characteristics or condition of the item..." class="form-control" required></textarea>
                 </div>
 
@@ -330,7 +351,7 @@
                 </div>
 
                 <div class="form-group">
-                    <label>Contact Details / Name</label>
+                    <label for="form-contact">Contact Details / Name</label>
                     <input type="text" id="form-contact" placeholder="e.g., Juan Dela Cruz (09123456789)" class="form-control" required>
                 </div>
 
@@ -344,10 +365,10 @@
 
     <!-- MODAL 2: ITEM DETAILS & CLAIM WORKFLOW -->
     <div id="detail-modal" class="modal-backdrop hidden">
-        <div class="modal-card">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="detail-title">
             <div class="modal-header">
                 <h3 id="detail-title">Item Details</h3>
-                <button onclick="closeDetailModal()" class="close-btn"><i class="fa-solid fa-xmark"></i></button>
+                <button type="button" onclick="closeDetailModal()" class="close-btn" aria-label="Close item details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </div>
 
             <div class="detail-body">
@@ -403,9 +424,9 @@
     </div>
 
     <div id="activity-modal" class="modal-backdrop hidden">
-        <div class="modal-card">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="activity-modal-title">
             <div class="modal-header">
-                <h3>My Activity</h3>
+                <h3 id="activity-modal-title">My Activity</h3>
                 <button type="button" onclick="closeActivityModal()" class="close-btn" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div id="activity-body" class="detail-body"></div>
