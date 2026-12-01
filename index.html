@@ -6,6 +6,7 @@
     <title>Campus Lost and Found Information System | NEU</title>
     <meta name="theme-color" content="#075c4b">
     <meta name="description" content="Find lost belongings and reunite found items with the NEU community.">
+    <link rel="icon" type="image/png" href="assets/neu-logo.png">
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
@@ -16,7 +17,7 @@
     <section id="login-page" class="login-page" aria-labelledby="login-page-title">
         <div class="login-showcase">
             <div class="login-brand">
-                <span class="login-brand-icon"><i class="fa-solid fa-magnifying-glass-location" aria-hidden="true"></i></span>
+                <img src="assets/neu-logo.png" alt="New Era University logo" class="logo-img login-logo">
                 <span>NEU · CICS</span>
             </div>
             <div class="login-welcome">
@@ -33,7 +34,7 @@
         <div class="login-side">
             <div class="login-card">
                 <div class="login-mobile-brand">
-                    <i class="fa-solid fa-magnifying-glass-location" aria-hidden="true"></i>
+                    <img src="assets/neu-logo.png" alt="New Era University logo" class="logo-img login-logo">
                     <span>NEU Campus Lost &amp; Found</span>
                 </div>
                 <h2 id="auth-title">Welcome back</h2>
@@ -103,7 +104,7 @@
     <header class="navbar">
         <div class="nav-container">
             <div class="brand">
-                <i class="fa-solid fa-magnifying-glass-location brand-icon" aria-hidden="true"></i>
+                <img src="assets/neu-logo.png" alt="New Era University logo" class="logo-img brand-logo">
                 <div>
                     <h1 class="brand-title">Campus Lost & Found</h1>
                     <p class="brand-subtitle">New Era University - CICS</p>
@@ -277,6 +278,13 @@
                         <button type="button" onclick="archiveEligibleItems()" class="btn btn-secondary">Archive eligible items</button>
                     </div>
                     <div id="admin-inventory" class="admin-claims"></div>
+                </section>
+                <section class="admin-section" aria-labelledby="admin-history-title">
+                    <div class="admin-history-heading">
+                        <h3 id="admin-history-title">Deletion History</h3>
+                        <button type="button" id="clear-history-button" onclick="clearDeletionHistory()" class="btn btn-reject" disabled>Clear history</button>
+                    </div>
+                    <div id="admin-history" class="admin-claims" aria-live="polite"></div>
                 </section>
             </div>
         </section>

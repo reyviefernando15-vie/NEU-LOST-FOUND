@@ -15,6 +15,7 @@ const toClaim = r => ({ claimId: r.claim_id, itemId: r.item_id, claimantUserId: 
 let users = [];
 let items = [];
 let claims = [];
+let deletionHistory = [];
 let currentUser = null;
 let selectedItemId = null;
 let adminPanelOpen = false;
@@ -360,6 +361,7 @@ function renderAdminConsole() {
     renderPendingReports();
     renderPendingClaims();
     renderInventory();
+    loadDeletionHistory();
 }
 
 function createAdminCard(titleText, detailText) {
@@ -882,13 +884,141 @@ async function deleteItem(itemId) {
     const item = items.find(i => i.id === itemId);
     if (!item) return;
     if (!confirm(`Permanently delete "${item.title}"? Its claims and photos will be deleted too. This cannot be undone.`)) return;
-    const idPaths = claims.filter(c => c.itemId === itemId && c.idPhotoPath).map(c => c.idPhotoPath);
-    const res = await sb.from('items').delete().eq('id', itemId);
-    if (!res.error) {
-        const marker = '/item-images/';
-        const at = (item.image || '').indexOf(marker);
-        if (at >= 0) await sb.storage.from('item-images').remove([decodeURIComponent(item.image.slice(at + marker.length))]);
-        if (idPaths.length) await sb.storage.from('claim-ids').remove(idPaths);
+    const itemClaims = claims.filter(claim => claim.itemId === itemId);
+    const idPaths = itemClaims.filter(claim => claim.idPhotoPath).map(claim => claim.idPhotoPath);
+
+    const deleted = await sb.from('items').delete().eq('id', itemId).select('id');
+    if (deleted.error) {
+        toast('Delete failed: ' + deleted.error.message, 'error');
+        await loadData();
+        return;
     }
-    if (await finishWrite(res)) toast('Item deleted.');
+    if (!deleted.data || deleted.data.length === 0) {
+        toast('Delete failed: the database did not remove the item; check the admin delete policy.', 'error');
+        await loadData();
+        return;
+    }
+
+    const verification = await sb.from('items').select('id').eq('id', itemId).maybeSingle();
+    if (verification.error) {
+        toast('Delete could not be verified: ' + verification.error.message, 'error');
+        await loadData();
+        return;
+    }
+    if (verification.data) {
+        toast('Delete could not be verified: the item still exists.', 'error');
+        await loadData();
+        return;
+    }
+
+    let storageWarning = false;
+    const marker = '/item-images/';
+    const imageAt = (item.image || '').indexOf(marker);
+    if (imageAt >= 0) {
+        const imagePath = decodeURIComponent(item.image.slice(imageAt + marker.length));
+        const imageRemoval = await sb.storage.from('item-images').remove([imagePath]);
+        if (imageRemoval.error) storageWarning = true;
+    }
+    if (idPaths.length > 0) {
+        const idRemoval = await sb.storage.from('claim-ids').remove(idPaths);
+        if (idRemoval.error) storageWarning = true;
+    }
+
+    const historyError = await logDeletion(item, itemClaims.length);
+    await loadData();
+    await loadDeletionHistory();
+    toast('Item deleted and verified.', 'success');
+
+    if (historyError) {
+        const detail = isMissingDeletionHistoryTable(historyError)
+            ? 'The deletion history table is missing. Run supabase/deletion_history.sql in Supabase.'
+            : 'Deletion history could not be saved: ' + historyError.message;
+        toast(detail, 'error');
+    }
+    if (storageWarning) toast('The item was deleted, but one or more photo files could not be removed.', 'error');
+}
+
+async function logDeletion(item, claimsDeleted) {
+    const { error } = await sb.from('deletion_history').insert({
+        item_id: String(item.id),
+        title: item.title,
+        item_type: item.type,
+        category: item.category,
+        claims_deleted: claimsDeleted,
+        deleted_by: currentUser.id,
+        deleted_by_name: currentUser.fullName
+    });
+    return error;
+}
+
+function isMissingDeletionHistoryTable(error) {
+    const message = [error?.code, error?.message, error?.details].filter(Boolean).join(' ').toLowerCase();
+    return error?.code === '42P01' || error?.code === 'PGRST205' ||
+        (message.includes('deletion_history') && /does not exist|not found|could not find|schema cache/.test(message));
+}
+
+async function loadDeletionHistory() {
+    if (!requireAdmin()) return false;
+    const { data, error } = await sb.from('deletion_history')
+        .select('id,item_id,title,item_type,category,claims_deleted,deleted_by_name,deleted_at')
+        .order('deleted_at', { ascending: false })
+        .limit(100);
+    if (error) {
+        deletionHistory = [];
+        renderDeletionHistory(error);
+        return false;
+    }
+    deletionHistory = data || [];
+    renderDeletionHistory();
+    return true;
+}
+
+function renderDeletionHistory(error) {
+    const container = document.getElementById('admin-history');
+    const clearButton = document.getElementById('clear-history-button');
+    if (!container || !clearButton) return;
+
+    container.replaceChildren();
+    clearButton.disabled = Boolean(error) || deletionHistory.length === 0;
+    if (error) {
+        const message = isMissingDeletionHistoryTable(error)
+            ? 'Deletion history is not set up yet. Run supabase/deletion_history.sql in Supabase.'
+            : 'Could not load deletion history: ' + error.message;
+        container.appendChild(createEmptyMessage(message));
+        return;
+    }
+    if (deletionHistory.length === 0) {
+        container.appendChild(createEmptyMessage('No deleted items yet.'));
+        return;
+    }
+
+    deletionHistory.forEach(row => {
+        const deletedAt = row.deleted_at ? new Date(row.deleted_at).toLocaleString() : 'Unknown date';
+        const details = `${row.item_type || 'Item'} · ${row.category || 'No category'} · ${row.claims_deleted || 0} claim(s) removed · Deleted by ${row.deleted_by_name || 'admin'} on ${deletedAt}`;
+        container.appendChild(createAdminCard(row.title || 'Untitled item', details));
+    });
+}
+
+async function clearDeletionHistory() {
+    if (!requireAdmin()) return;
+    if (!confirm('Clear the deletion history? This does not restore deleted items.')) return;
+
+    const { data, error } = await sb.from('deletion_history')
+        .delete()
+        .not('id', 'is', null)
+        .select('id');
+    if (error) {
+        const message = isMissingDeletionHistoryTable(error)
+            ? 'Deletion history is not set up yet. Run supabase/deletion_history.sql in Supabase.'
+            : 'Could not clear deletion history: ' + error.message;
+        toast(message, 'error');
+        return;
+    }
+    if (!data || data.length === 0) {
+        toast('No history rows were removed. Check the admin delete policy.', 'error');
+        await loadDeletionHistory();
+        return;
+    }
+    await loadDeletionHistory();
+    toast('Deletion history cleared.', 'success');
 }
